@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writing · Mudra Nagda</title>
+<meta name="description" content="Essays by Mudra Nagda, from her Substack.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Writing: the essays thrown up into the sky. Each one is flung from below the fold,
+     slows to the top of its arc (where it rests in the layout), and then hangs there,
+     drifting and tilting a little like a sheet of paper on the air.
+     Before: the essays laid out like objects on a long table. Each one is a small black
+     and white picture, a typed label, and a few of its own lines, broken like a poem.
+     The page never scrolls down: the pieces sit in one row at different heights, and
+     the row runs off to the right (the mouse wheel moves it sideways). The lines are the
+     essays' own sentences, unedited; the whole piece is on Substack. */
+  :root { --ink: rgba(255, 255, 255, 0.94); --soft: rgba(255, 255, 255, 0.72); --mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { background: linear-gradient(180deg, #1f6fd8, #3f8ce6 55%, #5aa0ee); color: var(--ink); font: 400 12px/1.75 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+
+  /* the site's name and links, in the same places as on every page */
+  /* the same sky as the home page: deep blue overhead, real clouds drifting, drawn
+     behind everything; the gradient above stays as the fallback */
+  .sky { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; }
+  .table { position: relative; z-index: 1; }
+  .home, .menu { text-shadow: 0 1px 12px rgba(15, 45, 95, 0.5); }
+  .home, .menu { position: absolute; top: 0; z-index: 2; padding: 22px 28px; font: 500 12px/1 'Inter', system-ui, sans-serif; color: var(--ink); opacity: 0.9; }
+  .home { left: 0; }
+  .menu { right: 0; display: flex; gap: 26px; }
+  .home:hover, .menu a:hover, .menu a:focus-visible, .menu a[aria-current] { text-decoration: underline; text-underline-offset: 3px; }
+
+  /* the row: as tall as the window, wider than it once there are enough pieces */
+  .table {
+    box-sizing: border-box; height: 100vh; height: 100dvh;
+    display: flex; align-items: stretch; gap: clamp(56px, 8vw, 140px);
+    padding: 110px max(28px, 6.5vw) 48px;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    perspective: 900px;
+  }
+  .table::-webkit-scrollbar { display: none; }
+  .table::after { content: ''; flex: 0 0 1px; }   /* so the right padding survives the overflow */
+  .piece { flex: 0 0 auto; display: block; width: max-content; transform-origin: 50% 30%; will-change: transform; }
+  .js .piece { visibility: hidden; }   /* until each one is thrown */
+  /* heights wander like the reference: middle, low, high, and round again */
+  .piece:nth-child(3n + 1) { align-self: center; margin-top: -4vh; }
+  .piece:nth-child(3n + 2) { align-self: flex-end; }
+  .piece:nth-child(3n) { align-self: flex-start; margin-top: 2vh; }
+  /* each essay is a sheet of paper: the photo clipped to it, the words in ink. The sheet
+     is two panels hinged across the middle, so it can flex the way paper does in moving
+     air; the bottom corner curls up and lets go. --bend and --curl are set per frame. */
+  .piece { position: relative; transform-style: preserve-3d; color: #262a33; --paper: #fbf9f3; --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.28 0 0 0 0 0.2 0 0 0 0.7 -0.25'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E"); }
+  .half {
+    position: relative; display: block; padding: 0 26px; border-radius: 2px;
+    background: var(--grain), var(--paper); transform-style: preserve-3d; backface-visibility: hidden;
+  }
+  .half.a { padding-bottom: 8px; border-radius: 2px 2px 0 0; transform-origin: 50% 100%; transform: rotateX(calc(var(--bend, 0) * -0.55deg));
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 -2px 8px -4px rgba(10, 30, 70, 0.18); }
+  .half.b { padding-bottom: 24px; border-radius: 0 0 2px 2px; transform-origin: 50% 0; transform: rotateX(calc(var(--bend, 0) * 1deg));
+    box-shadow: 0 2px 3px rgba(10, 30, 70, 0.12), 0 22px 34px -20px rgba(10, 30, 70, 0.55);
+    clip-path: polygon(-60px -60px, calc(100% + 60px) -60px, calc(100% + 60px) calc(100% - var(--curl, 0px)), calc(100% - var(--curl, 0px)) calc(100% + 60px), -60px calc(100% + 60px)); }
+  /* the curled corner: the paper's paler back, folded up over the sheet */
+  .half.b::before {
+    content: ''; position: absolute; right: 0; bottom: 0; width: var(--curl, 0px); height: var(--curl, 0px); z-index: 1;
+    background: linear-gradient(to bottom right, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0) 0%, #fffdf8 18%, #e9e1cf 49%, rgba(60, 50, 30, 0.25) 50%, rgba(0, 0, 0, 0) 56%);
+    border-radius: 0 0 2px 0;
+  }
+  /* the light on each panel: it slides across and dims as the sheet tilts and flexes */
+  .half::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(calc(125deg + var(--lx, 0) * 40deg),
+      rgba(255, 255, 255, calc(0.32 + var(--l, 0) * 0.22)) 0%, rgba(255, 255, 255, 0) 42%,
+      rgba(20, 35, 70, 0) 58%, rgba(20, 35, 70, calc(0.1 - var(--l, 0) * 0.08)) 100%);
+    mix-blend-mode: soft-light;
+  }
+  .half.a::after { --l: calc(var(--ly, 0) - var(--bend, 0) * 0.02); }
+  .half.b::after { --l: calc(var(--ly, 0) + var(--bend, 0) * 0.05); }
+  .pic { position: relative; display: block; margin: -14px 0 0 -6px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 10px -6px rgba(0, 0, 0, 0.35); transform: rotate(var(--photo-rot, -1.5deg)); }
+  .pic img, .pic .notes { display: block; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.12); transition: filter 0.6s ease; }
+  .pic img { border: 4px solid #fdfdfb; box-sizing: border-box; }   /* a print's white border */
+  .piece:hover .pic img, .piece:focus-visible .pic img, .piece:hover .pic .notes, .piece:focus-visible .pic .notes, .face.hot .pic img, .face.hot .pic .notes { filter: none; }   /* the colour comes back while you look */
+  /* the paperclip, over the photo and the top of the sheet */
+  .clip { position: absolute; top: -16px; left: 22%; width: 13px; height: 44px; z-index: 2; overflow: visible; filter: drop-shadow(1px 2px 1.5px rgba(0, 0, 0, 0.3)); }
+  .label { display: block; margin: 16px 0 0; font: 400 14px/1.4 var(--mono); color: #151821; text-transform: lowercase; letter-spacing: 0.01em; white-space: nowrap; }
+  .lines { margin: 0; color: #3b404b; }
+  .lines span { display: block; white-space: nowrap; }   /* the breaks are the poem's: never re-wrapped */
+  .piece:focus-visible { outline: 1px solid #fff; outline-offset: 8px; }
+  /* three kinds of paper */
+  .p-nostalgia { --paper: #fbfaf6; --photo-rot: -2deg; }
+  .p-nostalgia .half { background: var(--grain), radial-gradient(circle, rgba(70, 100, 150, 0.22) 0.8px, transparent 1.2px) 7px 7px / 14px 14px, var(--paper); }   /* dot grid */
+  .p-blog { --paper: #fcf8ec; --photo-rot: 2.5deg; }   /* an index card, its red header line under the title */
+  .p-blog .label { padding-bottom: 6px; border-bottom: 1px solid rgba(200, 60, 55, 0.55); }
+  .p-breakthroughs { --paper: #f3ead7; --photo-rot: -1deg; }   /* old cream typing paper */
+
+  /* picture sizes, each to its own photograph */
+  .p-nostalgia .pic { width: 150px; aspect-ratio: 1; }
+  .p-blog .pic { width: 88px; aspect-ratio: 9 / 16; }
+  .p-breakthroughs .pic { width: 176px; aspect-ratio: 16 / 9; }
+
+  /* "Nostalgia and Technology" had no picture of its own: an old Apple Notes page,
+     drawn here: yellow legal paper, faint rules, a double margin line, a torn top edge */
+  .notes { position: relative; background:
+      linear-gradient(90deg, transparent 15%, rgba(200, 70, 60, 0.45) 15%, rgba(200, 70, 60, 0.45) calc(15% + 1px), transparent calc(15% + 1px), transparent calc(15% + 3px), rgba(200, 70, 60, 0.45) calc(15% + 3px), rgba(200, 70, 60, 0.45) calc(15% + 4px), transparent calc(15% + 4px)),
+      repeating-linear-gradient(180deg, transparent 0 15px, rgba(90, 120, 170, 0.35) 15px 16px),
+      #f9ec9c;
+    background-position: 0 0, 0 18px, 0 0; }
+  .notes::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 16px; background: #8b5a2b;
+    -webkit-mask: radial-gradient(3px 2.5px at 4px 16px, transparent 98%, #000) 0 0 / 8px 16px repeat-x;
+            mask: radial-gradient(3px 2.5px at 4px 16px, transparent 98%, #000) 0 0 / 8px 16px repeat-x; }
+  .notes b { position: absolute; left: 21%; top: 30px; font: 400 15px/16px 'Marker Felt', 'Chalkboard SE', 'Comic Sans MS', cursive; color: #3b2a18; }
+  .notes i { position: absolute; left: 21%; top: 62px; font: 400 11px/16px 'Marker Felt', 'Chalkboard SE', 'Comic Sans MS', cursive; color: #3b2a18; font-style: normal; opacity: 0.8; }
+
+  @media (max-width: 560px) {   /* on a phone the links go under the name, so they never collide */
+    .menu { top: 30px; left: 0; right: auto; gap: 20px; }
+    .table { padding-top: 120px; scroll-snap-type: x proximity; }
+    .piece { scroll-snap-align: center; }
+  }
+  @media (prefers-reduced-motion: reduce) { .pic img, .pic .notes { transition: none; } }
+
+  /* where the browser can draw HTML into a canvas (HTML-in-Canvas), the sheets are drawn
+     as real bending paper in WebGL; the page's own sheets stay in place, unseen, for
+     clicks, focus and screen readers. Elsewhere, the CSS sheets above are what you see. */
+  .paper-gl { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1; pointer-events: none; }
+  .gl .table .piece > * { opacity: 0; }
+  .face { position: absolute; left: 0; top: 0; padding-top: 24px; }
+  .js .face { visibility: visible; }
+  .face .half { transform: none; clip-path: none; box-shadow: none; }
+  .face .half::before, .face .half::after { display: none; }
+</style>
+</head>
+<body>
+<canvas class="sky" aria-hidden="true"></canvas>
+<a class="home" href="./">Mudra Nagda</a>
+<nav class="menu" aria-label="Site"><a href="about.html">About</a><a href="experiments.html">Experiments</a><a href="writing.html" aria-current="page">Writing</a><a href="https://www.linkedin.com/in/mudranagda/" target="_blank" rel="noopener">LinkedIn</a><a href="https://x.com/mudranagda" target="_blank" rel="noopener">X</a></nav>
+
+<main>
+  <h1 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Writing</h1>
+  <div class="table">
+    <a class="piece p-nostalgia" href="https://mudrawriteson.substack.com/p/nostalgia-and-technology" target="_blank" rel="noopener">
+      <div class="half a">
+      <span class="pic" aria-hidden="true"><span class="notes"><b>Notes</b><i>things I miss</i></span><svg class="clip" viewBox="0 0 14 47" aria-hidden="true"><path d="M6.5 34V14a3 3 0 0 1 6 0v26a5.5 5.5 0 0 1-11 0V8a4 4 0 0 1 8 0v22" fill="none" stroke="#5f6873" stroke-width="2.2" stroke-linecap="round"/><path d="M6.5 34V14a3 3 0 0 1 6 0v26a5.5 5.5 0 0 1-11 0V8a4 4 0 0 1 8 0v22" fill="none" stroke="#dfe5ea" stroke-width="1.1" stroke-linecap="round"/></svg></span>
+      <span class="label">nostalgia and technology</span>
+      </div>
+      <div class="half b">
+      <p class="lines">
+        <span>The other day, I found myself</span>
+        <span>desperately trying to recreate</span>
+        <span>the original Apple Notes experience.</span>
+        <span>Sometimes, I even feel</span>
+        <span>nostalgic for the present,</span>
+        <span>knowing how fast things are changing.</span>
+      </p>
+      </div>
+    </a>
+    <a class="piece p-blog" href="https://mudrawriteson.substack.com/p/how-not-to-write-a-blog" target="_blank" rel="noopener">
+      <div class="half a">
+      <span class="pic"><img src="media/writing/how-not-to-write-a-blog.jpg" alt="A fallen log beside a patch of grass and small yellow flowers, in sunlight." loading="lazy"><svg class="clip" viewBox="0 0 14 47" aria-hidden="true"><path d="M6.5 34V14a3 3 0 0 1 6 0v26a5.5 5.5 0 0 1-11 0V8a4 4 0 0 1 8 0v22" fill="none" stroke="#5f6873" stroke-width="2.2" stroke-linecap="round"/><path d="M6.5 34V14a3 3 0 0 1 6 0v26a5.5 5.5 0 0 1-11 0V8a4 4 0 0 1 8 0v22" fill="none" stroke="#dfe5ea" stroke-width="1.1" stroke-linecap="round"/></svg></span>
+      <span class="label">how not to write a blog</span>
+      </div>
+      <div class="half b">
+      <p class="lines">
+        <span>Never start with a catchy title</span>
+        <span>that made you chuckle</span>
+        <span>and gave you nothing more than that.</span>
+        <span>So here I am,</span>
+        <span>logging in for my first hour.</span>
+      </p>
+      </div>
+    </a>
+    <a class="piece p-breakthroughs" href="https://mudrawriteson.substack.com/p/breakthroughs" target="_blank" rel="noopener">
+      <div class="half a">
+      <span class="pic"><img src="media/writing/breakthroughs.jpg" alt="Late sun breaking through the branches of trees along a street." loading="lazy"><svg class="clip" viewBox="0 0 14 47" aria-hidden="true"><path d="M6.5 34V14a3 3 0 0 1 6 0v26a5.5 5.5 0 0 1-11 0V8a4 4 0 0 1 8 0v22" fill="none" stroke="#5f6873" stroke-width="2.2" stroke-linecap="round"/><path d="M6.5 34V14a3 3 0 0 1 6 0v26a5.5 5.5 0 0 1-11 0V8a4 4 0 0 1 8 0v22" fill="none" stroke="#dfe5ea" stroke-width="1.1" stroke-linecap="round"/></svg></span>
+      <span class="label">breakthroughs</span>
+      </div>
+      <div class="half b">
+      <p class="lines">
+        <span>Breakthroughs show up</span>
+        <span>in the quiet moments</span>
+        <span>like a shy glint of light</span>
+        <span>on a plain wall</span>
+        <span>reflecting the afternoon sunshine</span>
+        <span>off the glass by the bed.</span>
+        <span>Realizations are small,</span>
+        <span>quick and cheap to come by.</span>
+      </p>
+      </div>
+    </a>
+  </div>
+</main>
+<script>
+  // the wheel moves the row sideways: a downward scroll reads as "keep going", to the right
+  const row = document.querySelector('.table');
+  row.addEventListener('wheel', (e) => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    row.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 32 : 1);
+  }, { passive: false });
+
+  // Thrown into the air. Each piece starts below the fold with a spin and a sideways lean,
+  // rises fast and slows like a thrown thing does, reaching its peak exactly where the
+  // layout puts it. There it hangs: a slow bob, a slight sway, and a tilt in depth, each
+  // on its own unhurried rhythm, so the sheets never move together.
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pieces = [...document.querySelectorAll('.piece')];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const easeOut = (k) => 1 - Math.pow(1 - k, 2.4);   // fast off the hand, slow at the top
+  const sheets = pieces.map((el, i) => ({
+    el,
+    delay: 0.25 + i * 0.22 + rnd(0, 0.25),
+    dur: rnd(1.5, 2.1),
+    fromX: rnd(-90, 90), spin: rnd(-38, 38), lean: rnd(-14, 14),
+    rest: rnd(-2.2, 2.2), flex: rnd(8, 14) * (Math.random() < 0.5 ? -1 : 1),                                   // the angle it settles at
+    ph: [rnd(0, 7), rnd(0, 7), rnd(0, 7), rnd(0, 7)],
+    sp: [rnd(0.42, 0.6), rnd(0.3, 0.45), rnd(0.5, 0.75), rnd(0.35, 0.55)],
+  }));
+  function frame(now) {
+    const t = now / 1000;
+    if (!frame.t0) frame.t0 = t;
+    const T = t - frame.t0;
+    for (const s of sheets) {
+      const k = Math.min(1, Math.max(0, (T - s.delay) / s.dur));
+      if (k <= 0) continue;
+      if (!s.shown) { s.shown = true; s.el.style.visibility = 'visible'; s.drop = innerHeight - s.el.getBoundingClientRect().top + 30; }
+      const e = easeOut(k);
+      // the throw: from below the fold to the peak
+      const y = (1 - e) * s.drop, x = (1 - e) * s.fromX;
+      const rz = s.rest + (1 - e) * s.spin, rx = (1 - e) * s.lean;
+      // the hang: it grows in as the throw ends, so there is no seam between the two
+      const h = Math.min(1, Math.max(0, (T - s.delay - s.dur * 0.7) / 1.6));
+      const bob = Math.sin(t * s.sp[0] + s.ph[0]) * 5 * h;
+      const sway = Math.sin(t * s.sp[1] + s.ph[1]) * 3 * h;
+      const roll = Math.sin(t * s.sp[2] + s.ph[2]) * 1.1 * h;
+      const tiltX = Math.sin(t * s.sp[3] + s.ph[3]) * 7 * h, tiltY = Math.sin(t * s.sp[1] * 1.3 + s.ph[0]) * 6 * h;
+      // the flex: thrown, the air bows it hard; hanging, it breathes a few degrees
+      const bend = (1 - e) * s.flex + Math.sin(t * s.sp[2] * 0.9 + s.ph[1]) * 3 * h + Math.sin(t * 1.7 + s.ph[2]) * 0.5 * h;
+      const curl = 8 + (1 - e) * 14 + (Math.sin(t * s.sp[0] * 1.1 + s.ph[3]) * 0.5 + 0.5) * 12 * h;
+      s.el.style.setProperty('--bend', bend.toFixed(2)); s.el.style.setProperty('--curl', curl.toFixed(1) + 'px');
+      s.el.style.setProperty('--lx', ((tiltY + s.lean * (1 - e) * 0.4) / 7).toFixed(3)); s.el.style.setProperty('--ly', ((rx + tiltX) / 8).toFixed(3));
+      s.pose = { x: x + sway, y: y + bob, rx: rx + tiltX, ry: tiltY, rz: rz + roll, bend, curl, h, e };
+      s.el.style.transform = `translate3d(${(x + sway).toFixed(2)}px, ${(y + bob).toFixed(2)}px, 0) rotateX(${(rx + tiltX).toFixed(2)}deg) rotateY(${tiltY.toFixed(2)}deg) rotate(${(rz + roll).toFixed(2)}deg)`;
+    }
+    if (window.__paper) window.__paper(t, sheets);
+    requestAnimationFrame(frame);
+  }
+  window.__sheets = sheets;
+  if (!still) { document.documentElement.classList.add('js'); requestAnimationFrame(frame); }
+</script>
+<script>
+// ---- paper that bends: HTML-in-Canvas + WebGL -------------------------------------
+// Each sheet's face (a copy of its HTML, laid out inside a drawable canvas) becomes a
+// texture on a fine mesh. The mesh bows through its middle, twists a little, ripples,
+// and lifts its bottom corner; light falls on the actual curve. The pose (where it is,
+// how it is tilted) comes from the throw-and-hang motion above, so both versions move
+// the same way.
+(() => {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const probe = document.createElement('canvas'); probe.setAttribute('content', 'drawable');
+  if (still || probe.content !== 'drawable' || !window.WebGL2RenderingContext ||
+      !('texElementSubImage2D' in WebGL2RenderingContext.prototype) || !('captureElementImage' in HTMLCanvasElement.prototype)) return;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'paper-gl'; canvas.setAttribute('content', 'drawable'); canvas.setAttribute('aria-hidden', 'true'); canvas.inert = true;
+    document.body.appendChild(canvas);
+    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: true, alpha: true });
+    if (!gl) throw new Error('no webgl2');
+    const PAD = 24, PERSP = 900;
+
+    const vs = `#version 300 es
+      in vec2 a_uv;
+      uniform vec2 u_size; uniform vec3 u_pos; uniform mat3 u_rot; uniform vec4 u_def; uniform float u_t;
+      uniform vec2 u_view; uniform float u_padv;
+      out vec2 v_uv; out vec3 v_n;
+      float disp(vec2 q) {
+        float v = max(0.0, (q.y - u_padv) / (1.0 - u_padv)), u = q.x, hh = u_size.y;
+        float z = u_def.x * hh * ((v - 0.5) * (v - 0.5) * 4.0 - 0.33);      // the bow through its middle
+        z += u_def.y * hh * (u - 0.5) * (v - 0.5);                          // a slight twist
+        float c = max(0.0, (u + v) - (2.0 - u_def.z));                      // the corner, lifting
+        z += c * c * hh * 2.6;
+        z += u_def.w * (sin(v * 5.0 + u * 2.0 + u_t * 1.3) * 2.2 + sin(u * 7.0 - u_t * 0.9) * 1.2);   // a ripple of air
+        return z;
+      }
+      void main() {
+        vec2 q = a_uv; float z = disp(q), e = 0.004;
+        float du = (disp(q + vec2(e, 0.0)) - z) / (e * u_size.x), dv = (disp(q + vec2(0.0, e)) - z) / (e * u_size.y);
+        vec3 n = normalize(vec3(-du, -dv, 1.0));
+        vec3 p = u_rot * vec3((q.x - 0.5) * u_size.x, (q.y - 0.5) * u_size.y, z) + u_pos;
+        float k = ${PERSP.toFixed(1)} / (${PERSP.toFixed(1)} - p.z);
+        vec2 s = (p.xy - u_view * 0.5) * k;
+        gl_Position = vec4(s.x / (u_view.x * 0.5), -s.y / (u_view.y * 0.5), -p.z / 4000.0, 1.0);
+        v_uv = q; v_n = u_rot * n;
+      }`;
+    const fs = `#version 300 es
+      precision highp float;
+      in vec2 v_uv; in vec3 v_n;
+      uniform sampler2D u_tex; uniform vec3 u_back; uniform vec2 u_size;
+      out vec4 o;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main() {
+        vec4 c = texture(u_tex, v_uv);
+        if (c.a < 0.01) discard;
+        vec3 n = normalize(v_n); if (!gl_FrontFacing) n = -n;
+        vec3 L = normalize(vec3(-0.35, -0.55, 1.0));
+        float d = clamp(dot(n, L), 0.0, 1.0);
+        float shade = 0.7 + 0.38 * d;
+        float sp = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 36.0) * 0.1;
+        vec3 col = gl_FrontFacing ? c.rgb : u_back * c.a;
+        float g = (hash(floor(v_uv * u_size * 1.5)) - 0.5) * 0.035 * c.a;   // paper tooth
+        o = vec4(col * shade + (sp + g) * c.a, c.a);
+      }`;
+    const svs = `#version 300 es
+      in vec2 a_uv; uniform vec2 u_view; uniform vec3 u_c; uniform vec2 u_half; uniform float u_rz;
+      out vec2 v_p;
+      void main() {
+        vec2 p = (a_uv - 0.5) * 2.0 * (u_half + 40.0);
+        v_p = p;
+        float cs = cos(u_rz), sn = sin(u_rz);
+        vec2 w = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs) + u_c.xy;
+        gl_Position = vec4(w.x / u_view.x * 2.0 - 1.0, 1.0 - w.y / u_view.y * 2.0, 0.99, 1.0);
+      }`;
+    const sfs = `#version 300 es
+      precision highp float; in vec2 v_p; uniform vec2 u_half; uniform float u_a; out vec4 o;
+      void main() {
+        vec2 d = abs(v_p) - u_half + 14.0;
+        float r = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - 14.0;
+        float a = (1.0 - smoothstep(-18.0, 26.0, r)) * u_a;
+        o = vec4(vec3(0.04, 0.12, 0.28) * a, a);
+      }`;
+    const prog = (a, b) => {
+      const p = gl.createProgram();
+      for (const [type, src] of [[gl.VERTEX_SHADER, a], [gl.FRAGMENT_SHADER, b]]) {
+        const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+        gl.attachShader(p, sh);
+      }
+      gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      const U = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(p, i).name; U[name] = gl.getUniformLocation(p, name); }
+      return { p, U };
+    };
+    const P = prog(vs, fs), S = prog(svs, sfs);
+
+    // a fine grid for the sheet, a single quad for its shadow
+    const NX = 28, NY = 36, uv = [], idx = [];
+    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) uv.push(i / NX, j / NY);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + 1, c = a + NX + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+    const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.STATIC_DRAW);
+    gl.bindAttribLocation(P.p, 0, 'a_uv'); gl.bindAttribLocation(S.p, 0, 'a_uv');
+    const qvao = gl.createVertexArray(); gl.bindVertexArray(qvao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    // the faces: copies of each sheet, flat, laid out inside the canvas so they can be drawn
+    const backs = { 'p-nostalgia': [0.93, 0.92, 0.89], 'p-blog': [0.94, 0.91, 0.84], 'p-breakthroughs': [0.89, 0.84, 0.74] };
+    const sheets = window.__sheets;
+    for (const s of sheets) {
+      const face = document.createElement('div');
+      face.className = 'piece face ' + [...s.el.classList].filter((c) => c.startsWith('p-')).join(' ');
+      face.setAttribute('drawable', '');
+      face.innerHTML = s.el.innerHTML;
+      face.querySelectorAll('img').forEach((im) => im.removeAttribute('loading'));
+      canvas.appendChild(face);
+      s.face = face; s.tex = gl.createTexture(); s.tw = 0; s.th = 0;
+      s.back = backs[face.classList[2]] || [0.92, 0.9, 0.85];
+      gl.bindTexture(gl.TEXTURE_2D, s.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      // hover on the real sheet brings the colour back on its painted copy too
+      s.el.addEventListener('pointerenter', () => face.classList.add('hot'));
+      s.el.addEventListener('pointerleave', () => face.classList.remove('hot'));
+      s.el.addEventListener('focus', () => face.classList.add('hot'));
+      s.el.addEventListener('blur', () => face.classList.remove('hot'));
+    }
+    const sizeFaces = () => { for (const s of sheets) s.face.style.width = s.el.offsetWidth + 'px'; };
+    sizeFaces();
+
+    let ready = false;
+    canvas.addEventListener('paint', () => {
+      for (const s of sheets) {
+        // the element image does not report a size here, so the texture is sized from the
+        // face's own box at the screen's pixel density
+        const dpr = Math.min(devicePixelRatio || 1, 2);
+        const w = Math.max(1, Math.ceil(s.face.offsetWidth * dpr)), h = Math.max(1, Math.ceil(s.face.offsetHeight * dpr));
+        gl.bindTexture(gl.TEXTURE_2D, s.tex);
+        if (w !== s.tw || h !== s.th) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); s.tw = w; s.th = h; }
+        try { gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, s.face, { width: w, height: h }); }
+        catch (err) { gl.texElementSubImage2D(gl.TEXTURE_2D, 0, 0, 0, s.face); }
+        s.glErr = gl.getError();
+      }
+      ready = true;
+    });
+    const resize = () => {
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr);
+      sizeFaces(); canvas.requestPaint();
+    };
+    addEventListener('resize', resize); resize();
+    document.fonts && document.fonts.ready.then(() => canvas.requestPaint());
+    addEventListener('load', () => canvas.requestPaint());
+
+    const D = Math.PI / 180;
+    const rotm = (rx, ry, rz) => {   // CSS order: rotateX(rx) rotateY(ry) rotate(rz), y down, z toward the viewer
+      const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+      const X = [1, 0, 0, 0, cx, -sx, 0, sx, cx], Y = [cy, 0, sy, 0, 1, 0, -sy, 0, cy], Z = [cz, -sz, 0, sz, cz, 0, 0, 0, 1];
+      const mul = (A, B) => { const R = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) R[r * 3 + c] = A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]; return R; };
+      const M = mul(mul(X, Y), Z);
+      return new Float32Array([M[0], M[3], M[6], M[1], M[4], M[7], M[2], M[5], M[8]]);   // column-major
+    };
+    const row = document.querySelector('.table');
+    document.documentElement.classList.add('gl');
+
+    window.__paper = (t, all) => {
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      if (!ready) return;
+      const W = innerWidth, H = innerHeight;
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const live = all.filter((s) => s.pose && s.shown);
+      // where each sheet sits in the layout, before its motion
+      for (const s of live) {
+        const w = s.el.offsetWidth, h = s.el.offsetHeight;
+        s.lay = { cx: s.el.offsetLeft - row.scrollLeft + w / 2, cy: s.el.offsetTop - PAD + (h + PAD) / 2, w, h: h + PAD };
+      }
+      // shadows first, soft, below each sheet, further off the higher it flies
+      gl.disable(gl.DEPTH_TEST); gl.useProgram(S.p); gl.bindVertexArray(qvao);
+      gl.uniform2f(S.U.u_view, W, H);
+      for (const s of live) {
+        const q = s.pose, lift = 1 - q.e;
+        gl.uniform3f(S.U.u_c, s.lay.cx + q.x + 6, s.lay.cy + q.y + PAD / 2 + 16 + lift * 40, 0);
+        gl.uniform2f(S.U.u_half, s.lay.w / 2 - 4, (s.lay.h - PAD) / 2 - 6);
+        gl.uniform1f(S.U.u_rz, q.rz * D); gl.uniform1f(S.U.u_a, 0.32 - lift * 0.18);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      // the sheets
+      gl.enable(gl.DEPTH_TEST); gl.useProgram(P.p); gl.bindVertexArray(vao);
+      gl.uniform2f(P.U.u_view, W, H); gl.uniform1f(P.U.u_t, t);
+      gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.U.u_tex, 0);
+      for (const s of live) {
+        const q = s.pose, L = s.lay;
+        gl.bindTexture(gl.TEXTURE_2D, s.tex);
+        gl.uniform2f(P.U.u_size, L.w, L.h); gl.uniform1f(P.U.u_padv, PAD / L.h);
+        gl.uniform3f(P.U.u_pos, L.cx + q.x, L.cy + q.y, 0);
+        gl.uniformMatrix3fv(P.U.u_rot, false, rotm(q.rx * D, q.ry * D, q.rz * D));
+        // bend in degrees becomes a bow; curl in px becomes how much of the corner lifts
+        gl.uniform4f(P.U.u_def, q.bend / 110, q.ry / 260, Math.min(0.45, q.curl / Math.min(L.w, L.h) * 1.5), q.h);
+        gl.uniform3f(P.U.u_back, s.back[0], s.back[1], s.back[2]);
+        gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+      }
+    };
+  } catch (err) {
+    // anything goes wrong: back to the CSS sheets
+    console.warn('paper-gl off:', err);
+    document.documentElement.classList.remove('gl');
+    document.querySelector('.paper-gl')?.remove();
+    window.__paper = null;
+  }
+})();
+</script>
+
+<script>
+// ---- the sky: the home page's clouds, seen looking up -------------------------------
+// Cumulus with sunlit tops and grey-blue undersides, crisp against the blue. The sun
+// sits past the upper right. Drawn at half resolution, a few times a second's worth
+// of drift; still when motion is reduced.
+(() => {
+  const cv = document.querySelector('.sky');
+  const gl = cv && cv.getContext('webgl', { alpha: false, antialias: false });
+  if (!gl) { cv && cv.remove(); return; }
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const vs = 'attribute vec2 a; varying vec2 v; void main() { v = a * 0.5 + 0.5; gl_Position = vec4(a, 0.0, 1.0); }';
+  const fs = `precision highp float;
+    varying vec2 v; uniform vec2 uRes; uniform float uTime;
+    float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+    }
+    float fbm(vec2 p) { float s = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++) { s += a * noise(p); p = m * p; a *= 0.5; } return s; }
+    float fbm3(vec2 p) { float s = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 3; i++) { s += a * noise(p); p = m * p; a *= 0.5; } return s; }
+    void main() {
+      vec2 q = (v - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+      // deep blue at the top, paler toward the bottom and toward the sun (upper right)
+      vec3 col = mix(vec3(0.353, 0.627, 0.933), vec3(0.122, 0.435, 0.847), smoothstep(0.0, 1.0, v.y));
+      vec2 sunAt = vec2(0.75 * uRes.x / uRes.y, 0.62);
+      float near = exp(-length(q - sunAt) * 2.2);
+      col = mix(col, vec3(0.72, 0.84, 0.97), near * 0.55);
+      vec2 p = q * 2.6 + vec2(0.02, 0.006) * uTime + vec2(3.1, 7.4);
+      float D = fbm(p) + 0.28 * (fbm3(p * 2.7 + 11.0) - 0.5);
+      float cover = smoothstep(0.6, 0.65, D);
+      if (cover > 0.0) {
+        vec2 toward = normalize(sunAt - q) * 0.07;
+        float occl = max(0.0, fbm3(p + toward) - fbm3(p)) * 1.6;
+        float lit = clamp(1.0 - occl * 5.5 - (D - 0.65) * 1.8, 0.0, 1.0);
+        vec3 cc = mix(vec3(0.6, 0.67, 0.79), vec3(1.0, 0.99, 0.96), lit);
+        col = mix(col, cc, cover * 0.96);
+      }
+      col += vec3(1.0, 0.95, 0.85) * pow(near, 3.0) * 0.25;
+      gl_FragColor = vec4(col, 1.0);
+    }`;
+  const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const pr = gl.createProgram();
+  try { gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); } catch (e) { console.warn('sky off:', e); cv.remove(); return; }
+  gl.linkProgram(pr); gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const uRes = gl.getUniformLocation(pr, 'uRes'), uTime = gl.getUniformLocation(pr, 'uTime');
+  const size = () => { cv.width = Math.ceil(innerWidth * 0.5); cv.height = Math.ceil(innerHeight * 0.5); gl.viewport(0, 0, cv.width, cv.height); };
+  const draw = (t) => { gl.uniform2f(uRes, cv.width, cv.height); gl.uniform1f(uTime, t); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); };
+  addEventListener('resize', () => { size(); draw(performance.now() / 1000); });
+  size();
+  if (still) { draw(0); return; }
+  let last = 0;
+  const loop = (now) => { if (now - last > 66) { last = now; draw(now / 1000); } requestAnimationFrame(loop); };   // the drift is slow; 15 frames a second is plenty
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

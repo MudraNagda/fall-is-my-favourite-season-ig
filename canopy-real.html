@@ -1,0 +1,3423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mudra Nagda · Product Designer</title>
+<meta name="description" content="Mudra is a product designer who pays attention to ordinary things. Designing and shipping deterministic AI at Kognitos. Currently enjoying the beginning of fall.">
+<link rel="canonical" href="https://mudranagda.com/">
+<meta property="og:title" content="Mudra Nagda · Product Designer">
+<meta property="og:description" content="Mudra is a product designer who pays attention to ordinary things. Designing and shipping deterministic AI at Kognitos. Currently enjoying the beginning of fall.">
+<meta property="og:url" content="https://mudranagda.com/">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+<link rel="modulepreload" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.170.0/three.module.min.js">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap">
+<style>
+  /* One committed visual world: an autumn beech wood seen from the ground.
+     No light/dark split; every colour is painted explicitly. */
+  :root {
+    --sky: #2a7ce0;
+    --ink: #2a1d14;
+    --paper: #f6ecd9;
+    --ui: rgba(255, 255, 255, 0.75); /* text and controls: white on blue, deep sky blue on the wash */
+  }
+  /* The hero layers are all fixed to the viewport. The page scrolls over a tall
+     track: that scroll distance is what turns the sky from blue to white. The
+     rest of the site goes in <main class="site">, which slides up over the hero. */
+  html.locked, html.locked body { overflow: hidden; } /* no scrolling until the scene is here */
+  html.arriving #stage { opacity: 0; }                 /* nothing until the scene starts to come in */
+  body {
+    margin: 0;
+    background: var(--sky);
+    color: var(--paper);
+    overflow-x: hidden;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #stage {
+    position: fixed;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* the faded-print grade, warm wash, light leak and grain are all applied inside
+       the WebGL drawing (see "finishing pass"), not as page layers: stacked
+       blend-mode layers over a large canvas were costing more than the forest itself */
+  }
+  /* loose leaves drifting across the frame once the camera reaches the treetops.
+     The canvas sits above the white-out layer and above the words, so leaves keep
+     falling over the white and pass in front of the text. */
+  .leaf {
+    position: fixed;
+    inset: 0;
+    z-index: 6;               /* over the white site too: the leaves fall the whole length of the page */
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* painterly finish: paper grain + a warm vignette pulling the corners in,
+     the way the photo's edges fall into shadowed foliage */
+  .grain, .wash, .leak, .flash {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+  /* live film grain: a noise canvas redrawn ~24 times a second */
+  .grain {
+    width: 100%;
+    height: 100%;
+    opacity: 0.3;
+    /* hard-light, not overlay: overlay does nothing over white, hard-light still
+       lets the dark specks through, so the grain carries onto the wash */
+    mix-blend-mode: hard-light;
+    image-rendering: pixelated; /* keeps coarser grain crisp when its size is turned up */
+  }
+  /* lifted blacks and a faded amber cast, like an old colour print */
+  .wash {
+    background: linear-gradient(180deg, rgba(255, 214, 150, 0.16), rgba(255, 190, 120, 0.1));
+    mix-blend-mode: screen;
+  }
+  /* a slow light leak drifting in from one corner */
+  .leak {
+    background: radial-gradient(ellipse 60% 50% at 88% 10%, rgba(255, 150, 60, 0.42) 0%, rgba(255, 120, 50, 0.12) 40%, rgba(255, 100, 40, 0) 70%);
+    mix-blend-mode: screen;
+    opacity: 0.55;
+    animation: leak 14s ease-in-out infinite alternate;
+  }
+  @keyframes leak {
+    0% { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(-6%, 8%) scale(1.15); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .leak { animation: none; }
+  }
+  /* the white-out at the top of the flight, then the return to the ground */
+  .flash {
+    background: #fbfaf4;
+    opacity: 0;
+    transition: opacity 0.4s ease; /* only the fade back out on replay */
+  }
+  .flash.on { transition: none; } /* while flying, its opacity is driven per frame */
+  /* one line of guidance in the centre of the sky */
+  .msg {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    margin: 0;
+    padding: 0 max(24px, calc(50% - 330px)); /* keeps the longer line to a readable measure */
+    text-wrap: balance;
+    pointer-events: none;
+    font: 400 16px/1.55 'Inter', system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.005em;
+    color: var(--ui);
+    text-align: center;
+    opacity: 0;
+    transform: scale(0.75);            /* eases up to full size as it fades in */
+    transition: opacity 1.1s ease, transform 1.6s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .msg .sub { display: block; }   /* the second line, same size and weight as the first */
+  .msg.show { opacity: 1; transform: scale(1); }
+  /* the words are drawn inside the scene now (see "words and loose leaves inside the scene"),
+     so leaves, branches and clouds can pass in front of them; this copy is only read, never seen */
+  .msg, .msg.show { opacity: 0 !important; transition: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .msg { transform: none; transition: opacity 0.5s ease; }
+  }
+  .track { height: 260vh; }  /* the hero's screen, then 150vh of scrolling that climbs the trees, then a breath of sky */
+  .site {
+    position: relative;
+    z-index: 5;               /* above every fixed hero layer */
+    background: none;         /* the sky stays behind the whole page */
+    color: rgba(255, 255, 255, 0.92);
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  #grainWhite { z-index: 7; }  /* the same grain carries on over the site and the leaves */
+  /* work: a short, plain list on the sky; the leaves keep falling over it */
+  /* the sky behind now has real white clouds: a soft blue shadow keeps white text readable over them */
+  .work { text-shadow: 0 1px 14px rgba(15, 45, 95, 0.55), 0 0 2px rgba(15, 45, 95, 0.3); }
+  .work { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 2vh max(24px, 6vw) 22vh; }
+  .work h2, .work h3 { margin: 0; font: 500 11px/1.4 'Inter', system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
+  .work ol { list-style: none; margin: 0; padding: 0; }
+  .work li { display: grid; grid-template-columns: 9.5em 1fr; gap: 6px 32px; padding: 26px 0; border-top: 0.5px solid rgba(255, 255, 255, 0.16); }
+  .work li:last-child { border-bottom: 0.5px solid rgba(255, 255, 255, 0.16); }
+  .work a { color: inherit; text-decoration: none; font: 500 13px/1.6 'Inter', system-ui, sans-serif; }
+  .work a:hover, .work a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+  .work li a::after { content: '\2197'; margin-left: 5px; font-size: 11px; opacity: 0.55; }
+  .work p { margin: 0; font: 400 13px/1.6 'Inter', system-ui, sans-serif; opacity: 0.8; }
+  /* the site's few links: a quiet row at the top right, there once the flight has landed */
+  .menu {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 8;
+    display: flex;
+    gap: 26px;
+    padding: 22px 28px;
+    font: 500 12px/1 'Inter', system-ui, sans-serif;
+    color: var(--ui);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 1.1s ease;
+  }
+  .menu a { color: inherit; text-decoration: none; }
+  .menu a:hover, .menu a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+  .menu.show { opacity: 1; pointer-events: auto; }
+  .creed { margin: 56px 0 0; font: 400 13px/1.6 'Inter', system-ui, sans-serif; opacity: 0.85; }
+  .creed em { font-style: italic; }
+  .creed span { display: block; margin-top: 8px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.6; }
+  /* the name, top left from the first frame, and a hairline at the right edge that fills as you climb */
+  .home { position: fixed; top: 0; left: 0; z-index: 8; padding: 22px 28px; font: 500 12px/1 'Inter', system-ui, sans-serif; color: var(--ui); text-decoration: none; }
+  .thread { position: fixed; right: 30px; top: 50%; width: 1px; height: 120px; margin-top: -60px; background: rgba(255, 255, 255, 0.2); opacity: 0; transition: opacity 0.8s ease; pointer-events: none; }
+  .thread i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.85); transform-origin: top; transform: scaleY(0); }
+  .thread.show { opacity: 1; }
+  @media (max-width: 560px) { .work li { grid-template-columns: 1fr; gap: 2px; } }
+  /* the painter's wall: the canvas is clear where the sky still shows, plaster below the painted edge */
+  .paint { position: relative; height: 100vh; min-height: 520px; }
+  .paint[hidden] { display: none; }
+  .paint canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  /* footer: a raked-up pile of leaves on the ground, and whatever falls onto it */
+  .foot { position: relative; min-height: max(78vh, 460px); overflow: hidden; }
+  .foot canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  /* the one link in the footer: X, bottom left, mirroring the sound button on the right */
+  .social { position: absolute; left: 20px; bottom: 16px; z-index: 2; color: #02387A; opacity: 0.8; transition: opacity 0.2s ease; }
+  .social:hover, .social:focus-visible { opacity: 1; }
+  .social svg { display: block; width: 18px; height: 18px; }
+  .social:focus-visible { outline: 1px solid currentColor; outline-offset: 4px; }
+  /* small cue that the page continues, shown once the flight has landed */
+  .scrollcue {
+    position: fixed;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 18px 24px;
+    line-height: 0;
+    color: var(--ui);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.6s ease;
+  }
+  .scrollcue svg { display: block; width: 14px; height: 14px; animation: nudge 2.6s ease-in-out infinite; }
+  .scrollcue.show { opacity: 0.75; } /* a quarter quieter than the text */
+  @keyframes nudge { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
+  @media (prefers-reduced-motion: reduce) { .scrollcue svg { animation: none; } }
+  /* sound on / off, bottom right; stays above the white site as it scrolls in */
+  .sound {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    z-index: 8;
+    margin: 0;
+    padding: 16px 20px;
+    border: 0;
+    background: none;
+    line-height: 0;
+    color: var(--ui);
+    cursor: pointer;
+  }
+  .sound svg { display: block; width: 16px; height: 16px; }
+  .sound .waves { transition: opacity 0.3s ease; }
+  .sound .slash { opacity: 0; transition: opacity 0.3s ease; }
+  .sound.off .waves { opacity: 0; }
+  .sound.off .slash { opacity: 1; }
+  /* plain text button on the bottom edge, shown once the flight is over */
+  .replay {
+    position: fixed;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 18px 24px;
+    border: 0;
+    background: none;
+    font: 500 12px/1 'Inter', system-ui, -apple-system, sans-serif;
+    letter-spacing: 0.01em;
+    color: var(--ui);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+  }
+  .replay.show { opacity: 1; pointer-events: auto; }
+  .replay:focus-visible, .sound:focus-visible, .zoom input:focus-visible { outline: 1px solid currentColor; outline-offset: 2px; }
+  /* camera height: a hairline on the right edge with snapped stops */
+  .zoom {
+    position: fixed;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    height: 150px;
+    color: var(--ui);
+    font: 500 10px/1 'Inter', system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  .zoom ol {
+    list-style: none;
+    margin: 0;
+    padding: 1px 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: right;
+    opacity: 0.8;
+  }
+  .zoom[hidden] { display: none; }
+  .zoom.off { opacity: 0.35; pointer-events: none; }
+  .zoom { transition: opacity 0.4s ease; }
+  .zoom input {
+    -webkit-appearance: none;
+    appearance: none;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    width: 14px;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    color: inherit;
+    background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat;
+    cursor: pointer;
+  }
+  .zoom input::-webkit-slider-runnable-track { background: transparent; }
+  .zoom input::-moz-range-track { background: transparent; }
+  .zoom input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: currentColor;
+    border: 0;
+  }
+  .zoom input::-moz-range-thumb {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: currentColor;
+    border: 0;
+  }
+
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div class="flash" id="flash"></div>
+<p class="msg" id="msg"></p>
+<canvas class="leaf" id="leaf"></canvas>
+<div class="grain" id="grainWhite" style="mix-blend-mode: normal; opacity: 0; display: none" aria-hidden="true"></div>
+<p class="scrollcue" id="scrollcue" aria-hidden="true"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5v11M2.5 8 7 12.5 11.5 8"/></svg></p>
+<button class="replay" id="replay" type="button">replay</button>
+<a class="home" href="./">Mudra Nagda</a>
+<div class="thread" id="thread" aria-hidden="true"><i></i></div>
+<nav class="menu" id="menu" aria-label="Site"><a href="about.html">About</a><a href="experiments.html">Experiments</a><a href="writing.html">Writing</a><a href="https://www.linkedin.com/in/mudranagda/" target="_blank" rel="noopener">LinkedIn</a><a href="https://x.com/mudranagda" target="_blank" rel="noopener">X</a></nav>
+<button class="sound off" id="sound" type="button" aria-label="Sound" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6v4h2.5L8 13V3L4.5 6H2z" fill="currentColor" stroke-width="1"/><g class="waves"><path d="M10.5 5.8a3 3 0 0 1 0 4.4"/><path d="M12.4 3.9a5.7 5.7 0 0 1 0 8.2"/></g><path class="slash" d="M10.6 6 14.4 10M14.4 6 10.6 10"/></svg></button>
+<!-- the height slider is hidden for now: remove the "hidden" attribute to bring it back -->
+<label class="zoom" id="zoom" hidden aria-label="Camera height, as a percentage of tree height">
+  <ol aria-hidden="true"><li>125</li><li>100</li><li>75</li><li>50</li><li>25</li><li>0</li></ol>
+  <input id="zoomRange" type="range" min="0" max="125" step="1" value="50" aria-valuetext="50%">
+</label>
+
+<div class="track" aria-hidden="true"></div>
+<!-- The rest of the site (projects, case studies) goes here. It sits on the same
+     white the sky turns into, and scrolls up over the hero. -->
+<main class="site" id="site">
+  <section class="work" id="work">
+    <ol>
+      <li><a href="https://www.kognitos.com" target="_blank" rel="noopener">Kognitos</a><p>Product design for business automation written in plain English. Current.</p></li>
+      <li><a href="https://eve.ai" target="_blank" rel="noopener">EVE AI</a><p>Founding designer. Designed a personal executive assistant app from zero to one.</p></li>
+      <li><a href="https://www.google.com" target="_blank" rel="noopener">Google</a><p>Designed the Campaign Manager 360 mobile app.</p></li>
+      <li><a href="https://kinesys.ai" target="_blank" rel="noopener">Kinesys AI</a><p>Designed Cortex, an AI product that automates compliance for financial organisations.</p></li>
+      <li><a href="https://www.vunetsystems.com" target="_blank" rel="noopener">Vunet Systems</a><p>Designed an explainable AI interface, data dashboards and a mobile app for enterprise finance.</p></li>
+      <li><a href="https://www.medtronic.com" target="_blank" rel="noopener">Medtronic</a><p>Design for medical devices.</p></li>
+    </ol>
+    <p class="creed"><em>Instructions for living a life:<br>Pay attention. Be astonished. Tell about it.</em><span>Mary Oliver</span></p>
+  </section>
+  <!-- the end of the page: the sky turns out to be a wall, still being painted -->
+  <!-- hidden for now; remove the "hidden" attribute to bring the painter back -->
+  <footer class="paint" id="paint" hidden><canvas id="wall" aria-hidden="true"></canvas></footer>
+</main>
+
+<script type="module">
+import * as THREE from 'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.170.0/three.module.min.js';
+const BOOT = (window.__boot = { start: performance.now() });   // how long each stage of starting up takes
+
+// ---------------------------------------------------------------------------
+// A beech wood in October, seen lying on the ground: pale trunks converge on
+// the zenith through a wide lens, the crowns are painted as dabs of
+// yellow-green, amber and flame, and two dark spruces crowd the edge of the
+// frame. A click fires the viewer straight up the trunk line, through the
+// canopy, into open blue.
+// ---------------------------------------------------------------------------
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- tunable parameters -------------------------------------------------------
+// The shipped look. Open the page with #dials in the address for a panel of
+// sliders over these; nothing here changes unless that panel is open.
+const DEFAULTS = {
+  // grain
+  grainOpacity: 0, grainFlicker: 0, grainSize: 1.5, grainContrast: 135, grainFps: 29, grainBlend: 'soft-light',
+  // faded print
+  saturate: 1.02, contrast: 0.98, sepia: 0.06, brightness: 0.98, wash: 0.3, leak: 0.4, vignette: 0,
+  // movement
+  wind: 1.3, windSpeed: 1.1, flight: (reduceMotion ? 4.6 : 6.4) / 1.2, spiral: 0.97, tighten: 22, drift: 0, clouds: 1.5,
+  fov: 96, fovPortrait: 108, startPct: 26, rise: 140, camX: 0, camZ: -0.9, flightVh: 150, restVh: 10, easePow: 2.4,
+  dabScale: 1, dabStretch: 1.25, twigDark: 0, thinBranch: 0.085,
+  poemPct: 46, poemSize: 14,
+  depthFrom: 10, depthTo: 30, depthFade: 0.9, lightWarmth: 0.3, lightBright: 0.35, lightTint: 0.15,
+  gather: 0.09, gatherFrom: 0, gatherTo: 5, nudgeTree: 0, nudgeOut: 0, nudgeSpread: 1, nudgeShow: 0,
+  // loose leaves
+  leafCount: 5, leafFall: 1, leafSway: 1.7, leafSize: 1,
+  // scroll
+  scrollVh: 100,
+};
+const P = { ...DEFAULTS };
+
+// deterministic rng so the wood is the same wood on every visit
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rnd = mulberry(20261012);
+const rr = (a, b) => a + rnd() * (b - a);
+const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+// ---- palette (sRGB, converted to linear by THREE.Color) --------------------
+const SKY_ZENITH = new THREE.Color('#1f6fd8');
+const SKY_HORIZON = new THREE.Color('#5aa0ee');
+// The wash colours are blended on screen, after tone mapping, so the sky can
+// actually arrive at the page's white. (Tone mapping holds a lit white down to a
+// light grey, which is what made the old hand-over to the white layer visible.)
+// convertLinearToSRGB leaves these holding plain screen values.
+const SKY_PALE = new THREE.Color('#8fbdeb').convertLinearToSRGB();  // the blue simply grows lighter first
+const SUN_GLOW = new THREE.Color('#f6eed8').convertLinearToSRGB();  // then the faintest warmth
+const SKY_WHITE = new THREE.Color('#fdfcf7').convertLinearToSRGB(); // and white
+const FOG = new THREE.Color('#3f8ce6');
+const SUN_DIR = new THREE.Vector3(-0.34, 0.6, -0.72).normalize();   // up the frame and to the right, behind the window
+
+// leaf families: A and B are the two hues each dab blends between
+const FAMILIES = {
+  // each tree keeps to one colour, the way the reference has a pink tree, a white
+  // one, a lime one, a green one, an orange maple and a golden one
+  gold:  ['#e9ab1a', '#f0c63a'],   // golden yellow
+  amber: ['#b3cd2c', '#d3e058'],   // lime, backlit yellow-green
+  flame: ['#d94a14', '#bd2a12'],   // maple orange into red
+  ember: ['#e994a9', '#f1bac6'],   // blossom pink
+  olive: ['#5c9d31', '#8fc03c'],   // fresh green
+  lime:  ['#ece5d4', '#f5f0e4'],   // white
+  spruce: ['#4d8a38', '#6ea742'],
+};
+
+// ---- renderer / scene ------------------------------------------------------
+const canvas = document.getElementById('stage');
+// no antialiasing on the canvas itself: it only ever receives one full-screen picture
+// from the finishing pass. The forest is antialiased in its own buffer (see below).
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+// for testing only: ?pr=3 forces the canvas resolution, ?scale=0.7 the scene's share of it,
+// ?h=10 the starting height in percent, ?u=0.4 holds the flight at that point
+const QS = new URLSearchParams(location.search);
+const PR_FORCED = Number(QS.get('pr')) || 0;
+const CANVAS_PR = PR_FORCED || Math.min(window.devicePixelRatio || 1, 2);
+renderer.setPixelRatio(CANVAS_PR);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.98;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(FOG, 34, 150);
+
+const camera = new THREE.PerspectiveCamera(96, 1, 0.05, 600);
+const GROUND_Y = 10; // start about a quarter of the way up the trunks
+camera.position.set(0, GROUND_Y, 0); // moved to the 50% start once the tree height is known
+
+// light: a low warm sun off to the upper left, cool sky fill, warm bounce
+scene.add(new THREE.HemisphereLight(new THREE.Color('#b3d0ef'), new THREE.Color('#8a6a4a'), 1.6));
+const sun = new THREE.DirectionalLight(new THREE.Color('#ffe9c9'), 2.2);
+sun.position.copy(SUN_DIR).multiplyScalar(100);
+scene.add(sun);
+
+// ---- clouds, baked -------------------------------------------------------------
+// The clouds are worked out once, when the page loads, into a seamless tiling image
+// (colour and coverage, lit from the sun's side). Each frame the sky only reads it,
+// sliding it slowly, instead of recomputing every cloud for every pixel.
+const CLOUD_TILE = 6;
+function bakeClouds() {
+  const N = 2048;
+  const rt = new THREE.WebGLRenderTarget(N, N, {
+    depthBuffer: false, generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+  });
+  rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const mat = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    uniforms: { uSun: { value: SUN_DIR }, uTile: { value: CLOUD_TILE } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform vec3 uSun; uniform float uTile; varying vec2 vUv;
+      float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+      // value noise that wraps around every 'per' units, so the image tiles without a seam
+      float tnoise(vec2 p, float per) {
+        vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(mod(i, per)), hash(mod(i + vec2(1.0, 0.0), per)), u.x), mix(hash(mod(i + vec2(0.0, 1.0), per)), hash(mod(i + vec2(1.0, 1.0), per)), u.x), u.y);
+      }
+      float tfbm(vec2 p, float per, int oct) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 6; i++) { if (i >= oct) break; v += a * tnoise(p, per); p *= 2.0; per *= 2.0; a *= 0.5; }
+        return v;
+      }
+      vec2 warp(vec2 p) { return p + 0.45 * vec2(tfbm(p + vec2(5.2, 1.3), uTile, 3), tfbm(p + vec2(1.7, 9.2), uTile, 3)); }
+      float dens(vec2 p) { vec2 w = warp(p); return tfbm(w, uTile, 5) + 0.28 * (tfbm(w * 3.0, uTile * 3.0, 3) - 0.5); }
+      void main() {
+        vec2 p = vUv * uTile;
+        float D = dens(p);
+        float cover = smoothstep(0.6, 0.65, D);
+        vec2 toward = normalize(uSun.xz) * 0.07;
+        float occl = max(0.0, tfbm(warp(p + toward), uTile, 3) - tfbm(warp(p), uTile, 3)) * 1.6;
+        float lit = clamp(1.0 - occl * 5.5 - (D - 0.65) * 1.8, 0.0, 1.0);
+        vec3 cc = mix(vec3(0.42, 0.5, 0.66), vec3(1.22, 1.17, 1.08), lit);
+        gl_FragColor = vec4(cc / 1.25, cover);   // stored a little dim so the brightest tops fit
+      }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+  quad.frustumCulled = false;
+  const sc = new THREE.Scene(); sc.add(quad);
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(prev);
+  mat.dispose(); quad.geometry.dispose();
+  return rt.texture;
+}
+const cloudTex = bakeClouds();
+
+// ---- sky dome --------------------------------------------------------------
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(500, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      uZenith: { value: SKY_ZENITH },
+      uHorizon: { value: SKY_HORIZON },
+      uPale: { value: SKY_PALE },
+      uGlow: { value: SUN_GLOW },
+      uWhite: { value: SKY_WHITE },
+      uSun: { value: SUN_DIR },
+      uLift: { value: 0 },  // 0..1, how far the light has opened
+      uTime: { value: 0 },
+      uClouds: { value: cloudTex },
+      uTile: { value: CLOUD_TILE },
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uZenith, uHorizon, uPale, uGlow, uWhite, uSun; uniform float uLift, uTime, uTile; uniform sampler2D uClouds;
+      varying vec3 vDir;
+      void main() {
+        vec3 dir = normalize(vDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        // deep blue overhead, paler toward the horizon and toward the sun
+        float d = max(dot(dir, uSun), 0.0);
+        vec3 col = mix(uHorizon, uZenith * 0.88, pow(h, 0.55));
+        col = mix(col, uHorizon * 1.15, 0.35 * pow(d, 4.0));
+        // the clouds, read from the baked image and slid slowly along
+        if (dir.y > 0.03) {
+          vec2 p = dir.xz / (dir.y + 0.15) * 1.25 + vec2(0.011, 0.004) * uTime;
+          vec4 c = texture2D(uClouds, p / uTile);
+          float cover = c.a * (1.0 - 0.9 * smoothstep(0.93, 0.985, dir.y)) * smoothstep(0.03, 0.3, dir.y);   // the patch behind the words stays mostly clear
+          vec3 cc = c.rgb * 1.25 + vec3(1.0, 0.92, 0.75) * pow(d, 10.0) * (1.0 - c.a) * 1.6;   // a silver edge near the sun
+          col = mix(col, cc, cover);
+        }
+        // the sun, up to the right: a wide warm haze and a tighter bright core
+        col += vec3(1.0, 0.93, 0.78) * (0.16 * pow(d, 14.0) + 0.45 * pow(d, 260.0)) * (1.0 - uLift);
+        // The whole sky brightens together, with no edge anywhere. It stays in its
+        // own hue as it lightens (blue to pale blue), and only near the end picks up
+        // a trace of warmth before settling on white, so it never passes through
+        // the grey-green that a straight blue-to-yellow blend makes.
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        vec3 o = gl_FragColor.rgb;
+        o = mix(o, uPale, smoothstep(0.0, 0.55, uLift));
+        o = mix(o, uGlow, smoothstep(0.35, 0.85, uLift));
+        o = mix(o, uWhite, smoothstep(0.7, 1.0, uLift));
+        gl_FragColor.rgb = o;
+      }`,
+  }),
+);
+sky.renderOrder = -1;   // drawn first: the see-through leaves blend over it
+scene.add(sky);
+
+// ---- bark texture: dark brown, mottled, a little lichen ---------------------
+function barkTexture() {
+  // grey-brown bark with long vertical furrows, ridges catching a little light,
+  // small horizontal lenticels and a few patches of lichen
+  const W = 256, H = 1024;
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#5b5047';
+  ctx.fillRect(0, 0, W, H);
+  const r = mulberry(77);
+  for (let i = 0; i < 70; i++) {                       // furrows: dark wandering vertical lines
+    let x = r() * W; const w = 1.5 + r() * 4;
+    ctx.strokeStyle = `rgba(28, 22, 18, ${0.25 + r() * 0.35})`; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x, -20);
+    for (let y = 0; y <= H + 20; y += 40) { x += (r() - 0.5) * 9; ctx.lineTo(x, y); }
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(150, 138, 122, ${0.12 + r() * 0.12})`; ctx.lineWidth = w * 0.6;   // the ridge beside it
+    ctx.translate(w * 1.3, 0); ctx.stroke(); ctx.translate(-w * 1.3, 0);
+  }
+  const blot = (color, n, rx, ry, alpha) => {
+    ctx.fillStyle = color;
+    for (let i = 0; i < n; i++) {
+      ctx.globalAlpha = alpha * (0.5 + r());
+      ctx.beginPath();
+      ctx.ellipse(r() * W, r() * H, rx * (0.4 + r()), ry * (0.4 + r()), 0, 0, 6.3);
+      ctx.fill();
+    }
+  };
+  blot('#7a6e62', 120, 26, 60, 0.14);   // paler weathered patches
+  blot('#6f7a5a', 50, 14, 18, 0.2);     // lichen
+  blot('#1c1612', 260, 6, 1.5, 0.3);    // lenticels
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+
+// ---- leaf shapes ---------------------------------------------------------------
+// Real silhouettes, in a frame where the stalk joins at (0, 0) and the tip points up
+// to (0, -1). Each returns its outline, its veins (quadratic curves) and its midrib.
+//   maple: five pointed lobes, coarse saw teeth, a notch where the stalk joins
+//   ovate: beech / birch / aspen, an egg shape with fine serration
+//   lance: willow, long and narrow
+//   blossom: five round petals, each with a small notch
+function leafOutline(kind, rand) {
+  const R = (a, b) => a + rand() * (b - a);
+  const pts = [], veins = [];
+  let mid = null;
+  if (kind === 'maple') {
+    const cy = -0.42, N = 180, spin = R(-0.08, 0.08);
+    const lobes = [[-Math.PI / 2, 1], [-Math.PI / 2 - R(0.72, 0.86), R(0.78, 0.9)], [-Math.PI / 2 + R(0.72, 0.86), R(0.78, 0.9)],
+      [-Math.PI / 2 - R(1.6, 1.85), R(0.42, 0.55)], [-Math.PI / 2 + R(1.6, 1.85), R(0.42, 0.55)]].map(([a, l]) => [a + spin, l]);
+    const teeth = Math.round(R(30, 40));
+    for (let i = 0; i < N; i++) {
+      const a = -Math.PI / 2 + (i / N) * Math.PI * 2;
+      let rad = 0.19;
+      for (const [la, ll] of lobes) {
+        const d = Math.abs(Math.atan2(Math.sin(a - la), Math.cos(a - la)));
+        rad = Math.max(rad, 0.19 + ll * 0.39 * Math.pow(Math.max(0, 1 - d / 0.68), 1.15));
+      }
+      const saw = ((i / N) * teeth) % 1;
+      rad *= 1 + 0.08 * saw * Math.min(1, Math.max(0, (rad - 0.2) / 0.15));
+      const db = Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2)));
+      if (db < 0.4) rad *= 0.5 + 0.5 * (db / 0.4);
+      pts.push([Math.cos(a) * rad, cy + Math.sin(a) * rad]);
+    }
+    for (const [la, ll] of lobes) {
+      const L = 0.15 + ll * 0.41;
+      veins.push([0, cy + 0.1, Math.cos(la) * L * 0.4, cy + Math.sin(la) * L * 0.4, Math.cos(la) * L, cy + Math.sin(la) * L, 1]);
+      for (const side of [-1, 1]) for (const at of [0.45, 0.7]) {   // small veins off each main one
+        const bx = Math.cos(la) * L * at, by = cy + Math.sin(la) * L * at, sa = la + side * 0.75;
+        veins.push([bx, by, bx + Math.cos(sa) * 0.06, by + Math.sin(sa) * 0.06, bx + Math.cos(sa + side * -0.3) * 0.13, by + Math.sin(sa + side * -0.3) * 0.13, 0]);
+      }
+    }
+    mid = [0, 0, 0, cy + 0.1];
+  } else if (kind === 'blossom') {
+    const cy = -0.5, N = 150, spin = R(0, Math.PI * 2);
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2, c = Math.abs(Math.cos(2.5 * (a - spin)));
+      const rad = 0.5 * (0.22 + 0.78 * Math.pow(c, 0.45)) * (1 - 0.1 * Math.pow(c, 60));
+      pts.push([Math.cos(a) * rad, cy + Math.sin(a) * rad]);
+    }
+    mid = null;
+  } else {
+    const lance = kind === 'lance';
+    const W = lance ? R(0.11, 0.15) : R(0.26, 0.33), stalk = lance ? 0.06 : 0.1;
+    const toothed = !lance && rand() < 0.5, teeth = lance ? 46 : R(16, 24), N = 80;
+    const lean = R(0.82, 1.02), bend = R(-0.05, 0.05);   // one half a little narrower, the blade a little curved
+    const half = (t) => {
+      let w = W * Math.pow(Math.sin(Math.PI * Math.pow(t, lance ? 0.85 : 0.95)), lance ? 0.8 : 0.9);
+      w *= 1 - 0.55 * Math.pow(Math.max(0, (t - 0.72) / 0.28), 1.6);          // drawn out into a tip
+      const edge = t > 0.06 && t < 0.95 ? 1 : 0;
+      w *= 1 + edge * (toothed ? 0.06 * ((t * teeth) % 1) : 0.03 * Math.sin(t * teeth * 6.283));   // toothed, or gently wavy
+      return w;
+    };
+    const y = (t) => -(stalk + t * (1 - stalk));
+    const cx = (t) => bend * Math.sin(Math.PI * t);
+    for (let i = 0; i <= N; i++) { const t = i / N; pts.push([cx(t) + half(t), y(t)]); }
+    for (let i = N; i >= 0; i--) { const t = i / N; pts.push([cx(t) - half(t) * lean, y(t)]); }
+    const pairs = lance ? 9 : Math.round(R(7, 10));
+    for (let k = 0; k < pairs; k++) {
+      // side veins run straight and parallel from the midrib almost to the margin
+      const t = 0.08 + (k / pairs) * 0.8, yy = y(t), w = half(Math.min(1, t + 0.12)) * 0.88;
+      for (const sx of [-1, 1]) { const ww = sx < 0 ? w * lean : w; veins.push([cx(t), yy, cx(t) + sx * ww * 0.5, yy - ww * 0.42, cx(t) + sx * ww, yy - ww * 0.82, 0]); }
+    }
+    mid = [cx(0), 0, cx(1), -0.97];
+  }
+  return { pts, veins, mid };
+}
+
+// ---- leaf atlas --------------------------------------------------------------------
+// A row per kind of tree (maple, ovate, willow, blossom). Across each row, three
+// densities of four sprigs: near, mid and far. A far tree's patches are drawn larger
+// in the wood, so its sprigs hold more, smaller leaves: every real leaf is about the
+// same size, so the farther away it is the smaller it looks.
+// A sprig is a few leaves of one kind on short stalks, so every dab reads as many
+// small leaves rather than one large blob. No outlines: a real leaf has none.
+// Channels: R = where the leaf sits between its tree's two hues (it shifts from stalk
+// to tip, so each leaf changes colour within itself), G = how much light it lets
+// through (veins and spots are darker, leaves at the back of a sprig dimmer),
+// B = the leaf's other colour (green still at the stalk of a turning leaf, the
+// yellow heart of a blossom), A = coverage.
+const LEAF_ROWS = ['maple', 'ovate', 'lance', 'blossom'];
+const ROW_OF = { flame: 0, gold: 1, olive: 1, amber: 2, spruce: 2, ember: 3, lime: 3 };
+const ATLAS_COLS = 12, DENSITY = [1, 0.62, 0.42];
+function dabAtlas() {
+  const CELL = 256, SW = CELL * ATLAS_COLS, S = CELL * 4;
+  const mk = () => { const c = document.createElement('canvas'); c.width = SW; c.height = S; return c.getContext('2d'); };
+  const H = mk(), Lm = mk(), A = mk();
+  const rand = mulberry(4242);
+  const R = (a, b) => a + rand() * (b - a);
+  const grey = (v) => { const n = Math.round(Math.max(0, Math.min(1, v)) * 255); return `rgb(${n},${n},${n})`; };
+  const trace = (c, pts) => { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); };
+  function leaf(kind, x, y, ang, len, lum) {
+    const sh = leafOutline(kind, rand);
+    const h0 = R(0, 0.55), h1 = Math.min(1, h0 + R(0.2, 0.6));
+    const green = kind === 'blossom' ? 1 : (rand() < 0.55 ? R(0.35, 1) : 0);
+    const spots = kind === 'maple' || kind === 'ovate' ? Math.floor(R(0, 3.2)) : 0;
+    const spotAt = Array.from({ length: spots }, () => [R(-0.15, 0.15), R(-0.8, -0.25), R(0.02, 0.05)]);
+    for (const c of [H, Lm, A]) {
+      c.save(); c.translate(x, y); c.rotate(ang); c.scale(len, len);
+      trace(c, sh.pts);
+      if (c === H) {
+        const g = c.createLinearGradient(0, 0, 0, -1); g.addColorStop(0, grey(h0)); g.addColorStop(1, grey(h1));
+        c.fillStyle = g; c.fill();
+      } else if (c === A) {
+        let g;
+        if (kind === 'blossom') { g = c.createRadialGradient(0, -0.5, 0, 0, -0.5, 0.5); g.addColorStop(0, grey(1)); g.addColorStop(0.28, grey(0.6)); g.addColorStop(0.42, grey(0)); }
+        else { g = c.createLinearGradient(0, 0, 0, -1); g.addColorStop(0, grey(green)); g.addColorStop(0.45, grey(green * 0.25)); g.addColorStop(0.7, grey(0)); }
+        c.fillStyle = g; c.fill();
+      } else {
+        // a little brighter toward the middle of the blade, where it is thinnest to the light
+        const g = c.createRadialGradient(0, -0.5, 0, 0, -0.5, 0.6); g.addColorStop(0, grey(lum)); g.addColorStop(1, grey(lum * 0.86));
+        c.fillStyle = g; c.fill();
+        c.save(); trace(c, sh.pts); c.clip();
+        c.lineCap = 'round';
+        for (const v of sh.veins) {
+          c.strokeStyle = grey(lum * (v[6] ? 0.66 : 0.8)); c.lineWidth = (v[6] ? 1.5 : 0.9) / len;
+          c.beginPath(); c.moveTo(v[0], v[1]); c.quadraticCurveTo(v[2], v[3], v[4], v[5]); c.stroke();
+        }
+        if (sh.mid) { c.strokeStyle = grey(lum * 0.6); c.lineWidth = 1.8 / len; c.beginPath(); c.moveTo(sh.mid[0], sh.mid[1]); c.lineTo(sh.mid[2], sh.mid[3]); c.stroke(); }
+        for (const [sx, sy, sr] of spotAt) { c.fillStyle = grey(lum * R(0.45, 0.7)); c.beginPath(); c.ellipse(sx, sy, sr, sr * R(0.6, 1), R(0, 3), 0, Math.PI * 2); c.fill(); }
+        c.restore();
+      }
+      c.restore();
+    }
+  }
+  function stalk(x0, y0, x1, y1) {
+    for (const [c, v] of [[H, 0.2], [Lm, 0.3], [A, 0.9]]) {
+      c.strokeStyle = grey(v); c.lineWidth = 2; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo((x0 + x1) / 2 + R(-6, 6), (y0 + y1) / 2 + R(-6, 6), x1, y1); c.stroke();
+    }
+  }
+  const drawCol = (col) => { for (let row = 0; row < 4; row++) {
+    const kind = LEAF_ROWS[row], ox = col * CELL, oy = row * CELL, f = DENSITY[Math.floor(col / 4)];
+    for (const c of [H, Lm, A]) { c.save(); c.beginPath(); c.rect(ox + 6, oy + 6, CELL - 12, CELL - 12); c.clip(); }
+    const base = kind === 'blossom' ? 6 + Math.floor(R(0, 4)) : kind === 'maple' ? 3 + Math.floor(R(0, 2)) : 5 + Math.floor(R(0, 3));
+    const sprigs = f === 1 ? 1 : f > 0.5 ? 2 : 4;
+    const per = Math.max(2, Math.round(base / Math.pow(f, 1.6) / sprigs));
+    for (let sg = 0; sg < sprigs; sg++) {
+      const sa = R(0, Math.PI * 2), sr = sprigs === 1 ? R(0, 14) : R(28, 62);
+      const cx = ox + CELL / 2 + Math.cos(sa) * sr, cy = oy + CELL / 2 + Math.sin(sa) * sr;
+      const turn = R(0, Math.PI * 2);
+      for (let i = 0; i < per; i++) {
+        // fanned around the sprig, the ones drawn first sit behind and get less light
+        const ang = turn + (i / per) * Math.PI * 2 + R(-0.35, 0.35);
+        const reach = (kind === 'blossom' ? R(10, 52) : R(8, 22)) * f;
+        const bx = cx + Math.sin(ang) * reach, by = cy - Math.cos(ang) * reach;
+        const len = (kind === 'maple' ? R(88, 112) : kind === 'lance' ? R(92, 118) : kind === 'blossom' ? R(36, 54) : R(66, 92)) * f;
+        const lum = 0.58 + 0.42 * (i / Math.max(1, per - 1)) * R(0.85, 1);
+        if (kind !== 'blossom') stalk(cx, cy, bx, by);
+        leaf(kind, bx, by, ang, len, lum);
+      }
+    }
+    for (const c of [H, Lm, A]) c.restore();
+  }
+  };
+  // combine the three drawings into one texture, with a faint mottle in the light channel
+  const out = document.createElement('canvas'); out.width = SW; out.height = S;
+  const oc = out.getContext('2d');
+  const compose = (x0, x1) => {
+    const w = x1 - x0;
+    const hd = H.getImageData(x0, 0, w, S).data, ld = Lm.getImageData(x0, 0, w, S).data, ad = A.getImageData(x0, 0, w, S).data;
+    const img = oc.createImageData(w, S), o = img.data;
+    for (let i = 0, px = 0; i < o.length; i += 4, px++) {
+      const x = x0 + (px % w), y = (px / w) | 0;
+      const m = 0.92 + 0.12 * (((Math.sin((x >> 1) * 12.9898 + (y >> 1) * 78.233) * 43758.5453) % 1 + 1) % 1);
+      o[i] = hd[i]; o[i + 1] = Math.min(255, ld[i + 1] * m); o[i + 2] = ad[i + 2]; o[i + 3] = ld[i + 3];
+    }
+    oc.putImageData(img, x0, 0);
+  };
+  // Only the near sprigs are drawn before the page appears. Until the rest are ready,
+  // mid and far trees borrow them; the smaller-leaved ones are then drawn a column at a
+  // time while the page is idle, and swapped in, mostly during the soft fade-in.
+  for (let col = 0; col < 4; col++) drawCol(col);
+  compose(0, 4 * CELL);
+  const tex = new THREE.CanvasTexture(out);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 300 }) : (f) => setTimeout(f, 30);
+  let next = 4;
+  const step = () => {
+    drawCol(next); compose(next * CELL, (next + 1) * CELL); next++;
+    if (next < ATLAS_COLS) idle(step);
+    else { tex.needsUpdate = true; if (typeof leafMat !== 'undefined') leafMat.uniforms.uDens.value = 1; }
+  };
+  idle(step);
+  return tex;
+}
+
+// ---- geometry builders ----------------------------------------------------
+// One merged buffer per tree for branches; one global buffer for twig lines;
+// one global instanced buffer for every leaf dab in the wood.
+class TubeBuilder {
+  constructor() { this.pos = []; this.nor = []; this.uv = []; this.rad = []; this.thick = []; this.idx = []; this.count = 0; }
+  // path: [{p: Vector3, r: number}], sides: ring resolution
+  addPath(path, sides) {
+    const base = this.count;
+    const thickest = Math.max(...path.map((q) => q.r));   // a branch is shown or hidden whole, by its thickest point
+    let N = new THREE.Vector3();
+    let arc = 0;
+    const T = new THREE.Vector3(), B = new THREE.Vector3(), tmp = new THREE.Vector3();
+    for (let i = 0; i < path.length; i++) {
+      const p = path[i].p;
+      const next = path[Math.min(i + 1, path.length - 1)].p;
+      const prev = path[Math.max(i - 1, 0)].p;
+      T.subVectors(next, prev).normalize();
+      if (i === 0) {
+        tmp.set(1, 0, 0);
+        if (Math.abs(T.dot(tmp)) > 0.9) tmp.set(0, 0, 1);
+        N.crossVectors(T, tmp).normalize();
+      } else {
+        arc += p.distanceTo(prev);
+        // parallel-transport the frame so the tube doesn't twist
+        N.sub(tmp.copy(T).multiplyScalar(N.dot(T))).normalize();
+      }
+      B.crossVectors(T, N);
+      const rad = path[i].r;
+      for (let j = 0; j <= sides; j++) {
+        const a = (j / sides) * Math.PI * 2;
+        const nx = N.x * Math.cos(a) + B.x * Math.sin(a);
+        const ny = N.y * Math.cos(a) + B.y * Math.sin(a);
+        const nz = N.z * Math.cos(a) + B.z * Math.sin(a);
+        this.pos.push(p.x + nx * rad, p.y + ny * rad, p.z + nz * rad);
+        this.nor.push(nx, ny, nz);
+        this.uv.push(j / sides, arc / 2.4);
+        this.rad.push(rad); this.thick.push(thickest);
+      }
+    }
+    const ring = sides + 1;
+    for (let i = 0; i < path.length - 1; i++) {
+      for (let j = 0; j < sides; j++) {
+        const a = base + i * ring + j, b = a + 1, c = a + ring, d = c + 1;
+        this.idx.push(a, c, b, b, c, d);
+      }
+    }
+    this.count += path.length * ring;
+  }
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('aRadius', new THREE.Float32BufferAttribute(this.rad, 1));
+    g.setAttribute('aThick', new THREE.Float32BufferAttribute(this.thick, 1));
+    g.setIndex(this.idx);
+    return g;
+  }
+}
+
+const twigPos = [];
+const leaves = { pos: [], quat: [], scale: [], colA: [], colB: [], misc: [] };
+const tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
+const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
+const familyColors = {};
+for (const [k, [a, b]] of Object.entries(FAMILIES)) familyColors[k] = [new THREE.Color(a), new THREE.Color(b)];
+
+function addDab(p, family, scale, dens = 0) {
+  // keep a window of sky open straight overhead. Most leaves inside that cone
+  // are "flight-only": scaled to nothing while the viewer lies on the ground,
+  // grown in once the camera lifts, so the ascent still pushes through foliage.
+  let flightOnly = 0;
+  const off = Math.hypot(p.x, p.z);
+  if (off < p.y * 0.2) {
+    // the original window. Its early return and its one random draw are kept
+    // exactly as they were, so the seeded wood grows identically.
+    if (p.y < 18) return;
+    if (p.y >= 22) rnd();   // the original draw, kept exactly, so the wood grows the same; every dab in the cone now waits for the climb
+    flightOnly = 1;
+  } else {
+    // around that cone, a wider window in the rough shape of a heart (point toward
+    // the bottom of the screen, lobes toward the top): these dabs also wait for
+    // the flight. No random draw here, so nothing downstream shifts.
+    // the window sits a little above the middle of the frame, so it reads as somewhere to go
+    const u = -p.x / (p.y * 0.3), v = (-p.z - p.y * 0.14) / (p.y * 0.3), q = u * u + v * v - 1;
+    const f = q * q * q - u * u * v * v * v;   // below zero inside the heart, growing outward
+    // the edge is ragged, not cut: outside the heart, dabs thin out over a band, each
+    // decided by a fixed hash of its own position (no random draw, so the wood is unchanged)
+    const hash = ((Math.sin(p.x * 12.9898 + p.z * 78.233 + p.y * 37.719) * 43758.5453) % 1 + 1) % 1;
+    if (f < 0 || hash > f / 0.9) flightOnly = 1;
+  }
+  // face mostly downward/upward (seen from below), random tilt and spin
+  const tilt = rnd() < 0.65 ? rr(0, 0.7) : rr(0.7, 1.5);
+  const az = rr(0, Math.PI * 2);
+  const normal = new THREE.Vector3(Math.sin(tilt) * Math.cos(az), Math.cos(tilt), Math.sin(tilt) * Math.sin(az));
+  tmpQ.setFromUnitVectors(Z, normal);
+  tmpQ2.setFromAxisAngle(Z, rr(0, Math.PI * 2));
+  tmpQ.multiply(tmpQ2);
+  const [a, b] = familyColors[family];
+  const jitter = rr(0.82, 1.18);
+  leaves.pos.push(p.x, p.y, p.z);
+  leaves.quat.push(tmpQ.x, tmpQ.y, tmpQ.z, tmpQ.w);
+  leaves.scale.push(scale);
+  leaves.colA.push(a.r * jitter, a.g * jitter, a.b * jitter);
+  leaves.colB.push(b.r * jitter, b.g * jitter, b.b * jitter);
+  leaves.misc.push(rr(0, Math.PI * 2), (ROW_OF[family] ?? 1) * ATLAS_COLS + dens * 4 + Math.floor(rnd() * 4), flightOnly, rr(0.55, 1.15));
+}
+
+// perturb a direction by a random vector, keep unit length
+const _v = new THREE.Vector3();
+function wobble(dir, amount, upBias) {
+  _v.set(rr(-1, 1), rr(-1, 1), rr(-1, 1)).multiplyScalar(amount);
+  dir.add(_v).addScaledVector(Y, upBias).normalize();
+  return dir;
+}
+function perpendicular(dir) {
+  _v.set(rr(-1, 1), rr(-1, 1), rr(-1, 1));
+  return _v.sub(dir.clone().multiplyScalar(_v.dot(dir))).normalize().clone();
+}
+
+// A crown branch: curved tube, children at the tip and along the outer half,
+// leaf dabs along everything from lod.leafDepth outward.
+function growBranch(tb, start, dir, len, r0, r1, depth, lod, family) {
+  const segs = 4;
+  const path = [{ p: start.clone(), r: r0 }];
+  const d = dir.clone();
+  let p = start.clone();
+  for (let i = 1; i <= segs; i++) {
+    wobble(d, 0.16, 0.05);
+    p = p.clone().addScaledVector(d, len / segs);
+    path.push({ p, r: r0 + (r1 - r0) * (i / segs) });
+  }
+  if (depth < lod.maxDepth) tb.addPath(path, Math.max(3, 7 - depth * 2));
+  else for (let i = 0; i < segs; i++) twigPos.push(path[i].p.x, path[i].p.y, path[i].p.z, path[i + 1].p.x, path[i + 1].p.y, path[i + 1].p.z);
+
+  if (depth >= lod.leafDepth) {
+    const step = lod.leafStep;
+    for (let s = step * 0.5; s < len; s += step) {
+      const i = Math.min(segs - 1, Math.floor((s / len) * segs));
+      const t = (s / len) * segs - i;
+      const c = path[i].p.clone().lerp(path[i + 1].p, t);
+      const n = lod.dabsPerCluster;
+      for (let k = 0; k < n; k++) {
+        const q = c.clone().add(new THREE.Vector3(rr(-1, 1), rr(-0.6, 0.6), rr(-1, 1)).multiplyScalar(lod.spread));
+        addDab(q, family, rr(0.38, 0.72) * lod.dabScale, lod.dabScale >= 2 ? 2 : lod.dabScale >= 1.2 ? 1 : 0);
+      }
+    }
+  }
+  if (depth >= lod.maxDepth) return;
+  const kids = 2 + (rnd() < 0.55 ? 1 : 0);
+  for (let k = 0; k < kids; k++) {
+    const at = k === 0 ? 1 : rr(0.55, 0.95);
+    const i = Math.min(segs - 1, Math.floor(at * segs));
+    const t = at * segs - i;
+    const origin = path[i].p.clone().lerp(path[i + 1].p, t);
+    const axis = perpendicular(d);
+    const cd = d.clone().applyAxisAngle(axis, k === 0 ? rr(0.15, 0.4) : rr(0.5, 0.95));
+    cd.addScaledVector(Y, 0.25).normalize();
+    const cr0 = r0 + (r1 - r0) * at;
+    growBranch(tb, origin, cd, len * rr(0.58, 0.74), cr0 * 0.9, cr0 * 0.42, depth + 1, lod, family);
+  }
+}
+
+function beech(tree) {
+  const tb = new TubeBuilder();
+  const { x, z, height: H, baseR, lean, family, lod } = tree;
+  // trunk: near-vertical with a gentle lean and slight waver
+  const path = [];
+  const d = new THREE.Vector3(lean.x, 1, lean.z).normalize();
+  let p = new THREE.Vector3(x, -0.5, z);
+  const segs = 14;
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const r = baseR * Math.pow(1 - t, 0.85) + 0.03;
+    path.push({ p: p.clone(), r });
+    wobble(d, 0.05, 0.02);
+    p = p.clone().addScaledVector(d, H / segs);
+  }
+  tb.addPath(path, 10);
+  // crown: branches leave the trunk from ~45% up, rising and spreading
+  const crownStart = 0.42 + rnd() * 0.1;
+  const nBranches = lod.branches;
+  for (let i = 0; i < nBranches; i++) {
+    const t = crownStart + (1 - crownStart) * ((i + rnd() * 0.8) / nBranches);
+    const seg = Math.min(segs - 1, Math.floor(t * segs));
+    const origin = path[seg].p.clone().lerp(path[seg + 1].p, t * segs - seg);
+    const trunkDir = path[seg + 1].p.clone().sub(path[seg].p).normalize();
+    const axis = perpendicular(trunkDir);
+    // steeper branches near the top, spreading ones lower down
+    const ang = rr(0.55, 1.1) * (1 - (t - crownStart) * 0.5);
+    const bd = trunkDir.clone().applyAxisAngle(axis, ang);
+    bd.add(new THREE.Vector3(x, 0, z).normalize().multiplyScalar(0.45)).normalize(); // crowns open outward
+    const len = H * rr(0.2, 0.3) * (1 - (t - crownStart) * 0.35);
+    const r = path[seg].r;
+    growBranch(tb, origin, bd, len, r * 0.55, r * 0.22, 1, lod, family);
+  }
+  const g = tb.build();
+  return g;
+}
+
+// A spruce: straight trunk, whorls of drooping branches, dark dense dabs.
+function spruce(tree) {
+  const tb = new TubeBuilder();
+  const { x, z, height: H, baseR, lod } = tree;
+  const path = [];
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    path.push({ p: new THREE.Vector3(x + rr(-0.05, 0.05), -0.5 + H * t, z + rr(-0.05, 0.05)), r: baseR * (1 - t) + 0.03 });
+  }
+  tb.addPath(path, 8);
+  for (let y = H * 0.25; y < H * 0.97; y += 0.9) {
+    const n = 4 + Math.floor(rnd() * 3);
+    const reach = (1 - y / H) * H * 0.22 + 0.4;
+    for (let k = 0; k < n; k++) {
+      const a = rr(0, Math.PI * 2);
+      const dir = new THREE.Vector3(Math.cos(a), -0.28, Math.sin(a)).normalize();
+      const start = new THREE.Vector3(x, y, z);
+      const bp = [{ p: start, r: 0.06 }];
+      let q = start.clone();
+      for (let i = 1; i <= 3; i++) {
+        q = q.clone().addScaledVector(dir, reach / 3);
+        q.y -= 0.05 * i;
+        bp.push({ p: q.clone(), r: 0.06 * (1 - i / 3) + 0.01 });
+        for (let m = 0; m < lod.dabsPerCluster; m++) {
+          addDab(q.clone().add(new THREE.Vector3(rr(-1, 1), rr(-0.7, 0.3), rr(-1, 1)).multiplyScalar(0.45)), 'spruce', rr(0.4, 0.7) * lod.dabScale);
+        }
+      }
+      tb.addPath(bp, 4);
+    }
+  }
+  return tb.build();
+}
+
+// ---- the wood -------------------------------------------------------------
+const LOD = {
+  near: { maxDepth: 4, leafDepth: 2, leafStep: 0.4, dabsPerCluster: 4, spread: 0.6, dabScale: 0.9, branches: 11 },
+  mid:  { maxDepth: 3, leafDepth: 2, leafStep: 0.5, dabsPerCluster: 4, spread: 0.7, dabScale: 1.4, branches: 10 },
+  far:  { maxDepth: 3, leafDepth: 1, leafStep: 0.8, dabsPerCluster: 3, spread: 0.9, dabScale: 2.2, branches: 8 },
+};
+const barkMat = new THREE.MeshLambertMaterial({ map: barkTexture(), color: new THREE.Color('#d8c6b4'), transparent: true });   // seen from below bark is in shade, but still wood-brown, never black
+// The thinnest branches read as bare twigs, which look like winter. A branch that
+// never gets thicker than a chosen size is not drawn at all, and a kept branch is
+// drawn to within a little of its tip; the leaves they carried stay where they are.
+const barkThin = { uSunB: { value: SUN_DIR }, uThin: { value: 0.08 }, uTintB: { value: 0.15 }, uDepthB: { value: new THREE.Vector3(10, 30, 0.9) }, uSkyB: { value: new THREE.Color('#bcd4f0') } };
+function thinBranchShader(shader) {
+  Object.assign(shader.uniforms, barkThin);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aRadius, aThick; varying float vRad, vThick; varying vec3 vWorldB, vNorB;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRad = aRadius; vThick = aThick; vWorldB = (modelMatrix * vec4(transformed, 1.0)).xyz; vNorB = normalize(mat3(modelMatrix) * objectNormal);');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uThin, uTintB; uniform vec3 uDepthB, uSkyB, uSunB; varying float vRad, vThick; varying vec3 vWorldB, vNorB;')
+    // a branch is hidden whole if it never gets thick enough; a kept branch loses only its needle-fine tip
+    .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (vThick < uThin || vRad < uThin * 0.45) discard;
+      // the same depth fade as the leaves around it: far branches thin out and pale, band by band
+      float dB = max(0.0, vWorldB.y - cameraPosition.y);
+      float bathedB = uDepthB.z * (0.5 * smoothstep(uDepthB.x, uDepthB.y, dB) + 0.3 * smoothstep(uDepthB.x * 1.6, uDepthB.y * 1.4, dB) + 0.2 * smoothstep(uDepthB.y, uDepthB.y * 2.2, dB));
+      `)
+    .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      // a thin rim of warm light along the edge of the branch that faces the sun
+      vec3 nB = normalize(vNorB), vB = normalize(cameraPosition - vWorldB);
+      float rimB = pow(1.0 - abs(dot(nB, vB)), 2.2) * smoothstep(-0.1, 0.6, dot(nB, uSunB));
+      gl_FragColor.rgb += vec3(1.0, 0.82, 0.55) * rimB * 0.8;
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyB, bathedB * uTintB); gl_FragColor.a = 1.0 - bathedB;`);
+}
+barkMat.onBeforeCompile = thinBranchShader;
+const trees = [];
+function ring(count, r0, r1, lod, families, hMin, hMax) {
+  for (let i = 0; i < count; i++) {
+    const a = ((i + rr(0.1, 0.9)) / count) * Math.PI * 2;
+    const r = rr(r0, r1);
+    const out = rr(0.06, 0.16) * (lod === LOD.near ? 1.3 : 1);
+    trees.push({
+      x: Math.cos(a) * r, z: Math.sin(a) * r,
+      height: rr(hMin, hMax), baseR: rr(0.18, 0.32),
+      lean: { x: Math.cos(a) * out + rr(-0.04, 0.04), z: Math.sin(a) * out + rr(-0.04, 0.04) },
+      family: pick(families), lod, kind: 'beech',
+    });
+  }
+}
+// the dominant near trunk that runs up the middle of the frame
+trees.push({ x: 0.9, z: 2.4, height: 34, baseR: 0.34, lean: { x: 0.06, z: 0.16 }, family: 'amber', lod: LOD.near, kind: 'beech' });
+ring(6, 2.8, 6.5, LOD.near, ['gold', 'amber', 'flame', 'olive', 'ember', 'lime'], 26, 36);
+ring(9, 7, 14, LOD.mid, ['amber', 'gold', 'flame', 'olive', 'ember', 'gold', 'lime'], 24, 34);
+ring(16, 15, 30, LOD.far, ['amber', 'flame', 'gold', 'olive', 'ember'], 22, 32);
+// one spruce at the frame's edge, like the photo's bottom-right corner
+trees.push({ x: 12.5, z: 11, height: 24, baseR: 0.26, lod: { dabsPerCluster: 3, dabScale: 0.9 }, kind: 'spruce' });
+
+const wood = new THREE.Group();
+// each tree remembers which leaves and twigs are its own, so it can be moved later
+const leafTreeOf = [];
+trees.forEach((t, ti) => {
+  const leafFrom = leaves.scale.length, twigFrom = twigPos.length / 3;
+  const g = t.kind === 'spruce' ? spruce(t) : beech(t);
+  const m = new THREE.Mesh(g, barkMat);
+  m.frustumCulled = false;
+  wood.add(m);
+  t.mesh = m;
+  t.barkOrig = g.attributes.position.array.slice();
+  t.twigRange = [twigFrom, twigPos.length / 3];
+  for (let i = leafFrom; i < leaves.scale.length; i++) leafTreeOf.push(ti);
+});
+scene.add(wood);
+
+// twigs: the finest reaching lines, dark against the sky
+const twigGeo = new THREE.BufferGeometry();
+twigGeo.setAttribute('position', new THREE.Float32BufferAttribute(twigPos, 3));
+const twigOrig = Float32Array.from(twigPos);
+const twigs = new THREE.LineSegments(twigGeo, new THREE.LineBasicMaterial({ color: new THREE.Color('#4a3424'), fog: true, transparent: true, opacity: 0.4 }));
+twigs.frustumCulled = false;
+scene.add(twigs);
+
+// Draw order: nearest first. The camera only ever looks straight up, so nearest
+// simply means lowest. Drawn in that order, a leaf already on screen lets the GPU
+// skip the ones hidden behind it, instead of painting every layer of the canopy.
+// The picture is identical; only the order of drawing changes.
+{
+  const n = leaves.scale.length;
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => leaves.pos[a * 3 + 1] - leaves.pos[b * 3 + 1]);
+  const take = (arr, k) => { const out = new Array(n * k); for (let i = 0; i < n; i++) for (let j = 0; j < k; j++) out[i * k + j] = arr[order[i] * k + j]; return out; };
+  leaves.pos = take(leaves.pos, 3); leaves.quat = take(leaves.quat, 4); leaves.scale = take(leaves.scale, 1);
+  leaves.colA = take(leaves.colA, 3); leaves.colB = take(leaves.colB, 3); leaves.misc = take(leaves.misc, 4);
+  const lt = leafTreeOf.slice(); for (let i = 0; i < n; i++) leafTreeOf[i] = lt[order[i]];
+}
+// how deep inside its own crown each leaf sits: 0 on the outside, 1 at the heart.
+// Light is used up on the way in, so the middle of a crown is in shade.
+const leafInner = new Float32Array(leaves.scale.length);
+const leafSun = new Float32Array(leaves.scale.length);   // which side of its crown a leaf is on: +1 facing the sun, -1 away
+{
+  const C = trees.map(() => ({ x: 0, y: 0, z: 0, n: 0, r: 0 }));
+  for (let i = 0; i < leafInner.length; i++) { const c = C[leafTreeOf[i]]; c.x += leaves.pos[i * 3]; c.y += leaves.pos[i * 3 + 1]; c.z += leaves.pos[i * 3 + 2]; c.n++; }
+  for (const c of C) if (c.n) { c.x /= c.n; c.y /= c.n; c.z /= c.n; }
+  const dist = (i, c) => Math.hypot(leaves.pos[i * 3] - c.x, (leaves.pos[i * 3 + 1] - c.y) * 0.8, leaves.pos[i * 3 + 2] - c.z);
+  for (let i = 0; i < leafInner.length; i++) { const c = C[leafTreeOf[i]]; c.r = Math.max(c.r, dist(i, c)); }
+  for (let i = 0; i < leafInner.length; i++) {
+    const c = C[leafTreeOf[i]]; leafInner[i] = c.r ? Math.max(0, 1 - dist(i, c) / (c.r * 0.85)) : 0;
+    const dx = leaves.pos[i * 3] - c.x, dy = leaves.pos[i * 3 + 1] - c.y, dz = leaves.pos[i * 3 + 2] - c.z, dl = Math.hypot(dx, dy, dz) || 1;
+    leafSun[i] = (dx * SUN_DIR.x + dy * SUN_DIR.y + dz * SUN_DIR.z) / dl;
+  }
+}
+// leaves: one instanced draw call for the whole canopy
+const plane = new THREE.PlaneGeometry(1, 1);
+const leafGeo = new THREE.InstancedBufferGeometry();
+leafGeo.index = plane.index;
+leafGeo.setAttribute('position', plane.attributes.position);
+leafGeo.setAttribute('uv', plane.attributes.uv);
+leafGeo.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(leaves.pos), 3));
+const leafPosOrig = Float32Array.from(leaves.pos);
+leafGeo.setAttribute('iQuat', new THREE.InstancedBufferAttribute(new Float32Array(leaves.quat), 4));
+leafGeo.setAttribute('iScale', new THREE.InstancedBufferAttribute(new Float32Array(leaves.scale), 1));
+leafGeo.setAttribute('iColA', new THREE.InstancedBufferAttribute(new Float32Array(leaves.colA), 3));
+leafGeo.setAttribute('iColB', new THREE.InstancedBufferAttribute(new Float32Array(leaves.colB), 3));
+leafGeo.setAttribute('iMisc', new THREE.InstancedBufferAttribute(new Float32Array(leaves.misc), 4));
+leafGeo.setAttribute('iInner', new THREE.InstancedBufferAttribute(leafInner, 1));
+leafGeo.setAttribute('iSun', new THREE.InstancedBufferAttribute(leafSun, 1));
+leafGeo.instanceCount = leaves.scale.length;
+console.info('beech ascent: leaf dabs', leaves.scale.length, 'twig segments', twigPos.length / 6);
+
+const leafMat = new THREE.ShaderMaterial({
+  side: THREE.DoubleSide,
+  transparent: true,   // far leaves are see-through (their depth is still written, so near leaves hide them)
+  uniforms: {
+    uMap: { value: dabAtlas() },
+    uTime: { value: 0 },
+    uDens: { value: 0 },
+    uWind: { value: reduceMotion ? 0 : 1 },
+    uDab: { value: new THREE.Vector2(1, 1) },
+    uDepth: { value: new THREE.Vector3(10, 30, 0.9) },   // depth fade: begins, deepest, strength
+    uLight: { value: new THREE.Color('#bcd4f0') },         // the light the far leaves bathe in (set from the warmth dial)
+    uTint: { value: 0.15 },
+    uFogColor: { value: FOG },
+    uFogRange: { value: new THREE.Vector2(34, 150) },
+    uSun: { value: SUN_DIR },
+  },
+  vertexShader: `
+    attribute vec3 iPos; attribute vec4 iQuat; attribute float iScale;
+    attribute vec3 iColA; attribute vec3 iColB; attribute vec4 iMisc; attribute float iInner, iSun;
+    uniform float uTime, uWind, uDens; uniform vec2 uFogRange, uDab; uniform vec3 uSun;
+    varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist, vGlow, vRow;
+    vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+    void main() {
+      float phase = iMisc.x;
+      vRow = floor(iMisc.y / 12.0);
+      float cell = mod(iMisc.y, 12.0);
+      if (uDens < 0.5) cell = mod(cell, 4.0);   // the far sprigs are still being drawn
+      vUv = (uv + vec2(cell, 3.0 - vRow)) * vec2(1.0 / 12.0, 0.25);   // the canvas's top row is the texture's top
+      // flutter: each dab rocks on its stem
+      float f = (sin(uTime * 0.9 + phase) * 0.22 + sin(uTime * 0.33 + phase * 1.7) * 0.14) * uWind;
+      // the window's leaves are never shrunk away: they stay at full size and are
+      // faded toward the sky instead, which reads as distance, and come forward as the camera climbs
+      vShow = iMisc.z > 0.5 ? smoothstep(26.0, 34.0, cameraPosition.y) : 1.0;
+      vec3 p = position * vec3(1.0, uDab.y, 1.0) * iScale * uDab.x;
+      float c = cos(f), s = sin(f);
+      p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
+      vec3 world = iPos + qrot(iQuat, p);
+      // the whole crown breathes in the wind, more so higher up
+      float sway = 0.08 + 0.16 * clamp(world.y / 30.0, 0.0, 1.0);
+      float gust = 0.7 + 0.3 * sin(uTime * 0.21 + world.x * 0.05);
+      world.xz += vec2(sin(uTime * 0.45 + phase), cos(uTime * 0.34 + phase * 0.7)) * sway * gust * uWind;
+      float dist = length(world - cameraPosition);
+      vFog = smoothstep(uFogRange.x, uFogRange.y, dist);
+      vDist = max(0.0, world.y - cameraPosition.y);   // height above the lens: the light comes from above, so the corners of the frame are as near as the middle
+      vNear = smoothstep(0.12, 0.8, dist);
+      // backlight: thin leaves against the sun glow, brighter toward the top
+      vec3 n = normalize(qrot(iQuat, vec3(0.0, 0.0, 1.0)));
+      float back = abs(dot(n, uSun));
+      float toSun = 0.5 + 0.5 * dot(normalize(world - cameraPosition), uSun);   // the side of the sky the sun is on
+      // Light as it really falls through a wood: every crown has a sunlit side and a
+      // side in its own shade, wherever it sits in the frame. Leaves on the outside of a
+      // crown, facing the sun, are lit from above and glow through; leaves on the far
+      // side and deep inside are in shade, lit only by the soft sky. Looking toward the
+      // sun the glow is a little stronger, but the light is spread across the whole
+      // canopy, not piled up on one side of the screen.
+      float inner = pow(iInner, 1.3);
+      float sunlit = smoothstep(-0.45, 0.55, iSun) * (1.0 - 0.8 * inner);
+      vShade = (0.3 + 0.16 * clamp(world.y / 34.0, 0.0, 1.0) + 0.1 * back) * iMisc.w * (1.0 - 0.45 * inner);
+      vGlow = sunlit * (0.55 + 0.45 * toSun * toSun) * (0.45 + 0.55 * back) * iMisc.w;
+      vColA = iColA; vColB = iColB;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
+    }`,
+  fragmentShader: `
+    uniform sampler2D uMap; uniform vec3 uFogColor, uDepth, uLight; uniform float uTint;
+    varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist, vGlow, vRow;
+    void main() {
+      vec4 t = texture2D(uMap, vUv);
+      float a = t.a * vNear;
+      if (a < mix(0.42, 0.18, vFog)) discard;
+      vec3 base = mix(vColA, vColB, t.r);
+      bool bloom = vRow > 2.5;
+      // the leaf's other colour: green still at the stalk of a turning leaf, a yellow heart in a blossom
+      base = mix(base, bloom ? vec3(0.95, 0.66, 0.16) : vec3(0.1, 0.2, 0.03), t.b * (bloom ? 0.8 : 0.7));
+      float lum = 0.12 + 0.98 * t.g;
+      vec3 col = base * lum * (bloom ? max(vShade, 0.52) : vShade);   // petals are thin: even in shade they glow, never go dusty grey
+      col += base * (0.55 + 0.7 * base) * lum * vGlow * 1.4;   // sun through the leaf: brighter and richer
+      col = mix(col, uFogColor, vFog * 0.85);
+      // Depth, step by step: the farther a leaf is from the lens, the more see-through
+      // and the paler it is, through several bands of distance (uDepth: where the
+      // fading begins, where it is deepest, and how far it goes). Only a share of a
+      // far leaf's pixels are drawn, the grain hides the weave, and the sky and clouds
+      // show through. As the camera climbs, each leaf comes forward band by band.
+      // As in a painting: under the canopy we are in shade and see the near leaves
+      // clearly, in full colour; the farther leaves are bathing in light, and dissolve
+      // toward it band by band. Nothing shrinks or stipples; only the light changes.
+      float bathed = uDepth.z * (0.5 * smoothstep(uDepth.x, uDepth.y, vDist) + 0.3 * smoothstep(uDepth.x * 1.6, uDepth.y * 1.4, vDist) + 0.2 * smoothstep(uDepth.y, uDepth.y * 2.2, vDist));
+      // the fade is the leaf's own opacity: far leaves go see-through and the sky shows
+      // behind them, with only a touch of the light's colour laid on
+      col = mix(col, uLight, bathed * uTint);
+      col *= 1.0 - 0.14 * (1.0 - smoothstep(4.0, 16.0, vDist));   // the nearest, in the shade
+      gl_FragColor = vec4(col, 1.0 - bathed);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+// ---- moving trees after they are grown ----------------------------------------
+// Two adjustments, both applied on top of the grown wood (so the wood itself,
+// and its random numbers, never change):
+//  * gather: the trunks are pulled in toward the viewer below a given height,
+//    fading to nothing by that height, so the trees stand closer around the
+//    camera while the canopy above stays exactly where it is;
+//  * nudge: one chosen tree, whole, is pushed straight out from the centre.
+//  * spread: a tree's branches are drawn in toward its own trunk (below 1) or
+//    opened out (above 1), everything on them moving together.
+// Tuned trees, by their number in the list, baked in from the dials:
+const TREE_TWEAKS = {
+  1: { out: 3.8, spread: 0.8 },   // its branches crossed the sky window
+  4: { out: 2.8 },
+  5: { spread: 0.65 },
+};
+const treeShift = new THREE.Vector3();
+function shiftFor(t, ti, x, y, z, out) {
+  const r = Math.hypot(t.x, t.z) || 1, ux = t.x / r, uz = t.z / r;
+  const gather = -P.gather * Math.max(0, 1 - (y - P.gatherFrom) / Math.max(0.5, P.gatherTo - P.gatherFrom));
+  const tw = TREE_TWEAKS[ti];
+  const nudge = (tw ? tw.out || 0 : 0) + (ti === P.nudgeTree ? P.nudgeOut : 0);
+  const spread = (tw ? tw.spread || 1 : 1) * (ti === P.nudgeTree ? P.nudgeSpread : 1);
+  // the trunk's own line at this height; the branch's distance from it is what spread scales
+  const ax = t.x + (t.lean ? t.lean.x : 0) * y, az = t.z + (t.lean ? t.lean.z : 0) * y;
+  return out.set(t.x * gather + ux * nudge + (x - ax) * (spread - 1), 0, t.z * gather + uz * nudge + (z - az) * (spread - 1));
+}
+const barkPick = barkMat.clone(); barkPick.color = new THREE.Color('#ff5a3c'); barkPick.onBeforeCompile = thinBranchShader;   // the chosen tree, while choosing
+function placeTrees() {
+  trees.forEach((t, ti) => {
+    const pos = t.mesh.geometry.attributes.position, a = pos.array, o = t.barkOrig;
+    for (let i = 0; i < a.length; i += 3) { shiftFor(t, ti, o[i], o[i + 1], o[i + 2], treeShift); a[i] = o[i] + treeShift.x; a[i + 2] = o[i + 2] + treeShift.z; }
+    pos.needsUpdate = true;
+    const tp = twigGeo.attributes.position.array;
+    for (let i = t.twigRange[0] * 3; i < t.twigRange[1] * 3; i += 3) { shiftFor(t, ti, twigOrig[i], twigOrig[i + 1], twigOrig[i + 2], treeShift); tp[i] = twigOrig[i] + treeShift.x; tp[i + 2] = twigOrig[i + 2] + treeShift.z; }
+    t.mesh.material = P.nudgeShow && ti === P.nudgeTree ? barkPick : barkMat;
+  });
+  twigGeo.attributes.position.needsUpdate = true;
+  const lp = leafGeo.attributes.iPos.array;
+  for (let i = 0, k = 0; i < lp.length; i += 3, k++) { const ti = leafTreeOf[k]; shiftFor(trees[ti], ti, leafPosOrig[i], leafPosOrig[i + 1], leafPosOrig[i + 2], treeShift); lp[i] = leafPosOrig[i] + treeShift.x; lp[i + 2] = leafPosOrig[i + 2] + treeShift.z; }
+  leafGeo.attributes.iPos.needsUpdate = true;
+}
+const canopy = new THREE.Mesh(leafGeo, leafMat);
+placeTrees();   // the baked tweaks, from the first frame
+canopy.frustumCulled = false;
+scene.add(canopy);
+
+// ---- clouds: three loose drifts of cotton fluff the flight passes through --
+function puffTexture() {
+  // a billow: lumpy, with a crisper edge than before, bright on the side toward the
+  // sun (the upper right of the frame) and grey-blue on the side away from it
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  const r = mulberry(5);
+  const blobs = Array.from({ length: 11 }, () => [S / 2 + (r() - 0.5) * S * 0.42, S / 2 + (r() - 0.5) * S * 0.3, S * (0.1 + r() * 0.13)]);
+  for (const [cx, cy, rad] of blobs) {
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    g.addColorStop(0, 'rgba(255,255,255,0.42)'); g.addColorStop(0.6, 'rgba(255,255,255,0.3)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-atop';
+  const sh = ctx.createLinearGradient(S * 0.78, S * 0.2, S * 0.25, S * 0.8);
+  sh.addColorStop(0, 'rgba(255, 250, 240, 1)'); sh.addColorStop(0.5, 'rgba(226, 232, 242, 1)'); sh.addColorStop(1, 'rgba(150, 168, 198, 1)');
+  ctx.fillStyle = sh; ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const puffTex = puffTexture();
+const clouds = new THREE.Group();
+scene.add(clouds);
+const puffs = [];
+// [height, x, z, scale]: spread across the sky above the treetops, visible
+// through the canopy from the ground. One sits right over the flight line and
+// is climbed straight through; the other two are skimmed at their edges.
+[[44, 0, -2, 1.2], [58, -17, 13, 1.6], [72, 19, -15, 1.8]].forEach(([y, cx, cz, sc]) => {
+  for (let i = 0; i < 60; i++) {
+    const a = rr(0, Math.PI * 2);
+    const rad = Math.pow(rnd(), 0.55) * 13 * sc;
+    const size = (5 + rnd() * 9) * sc;
+    const base = 0.12 + rnd() * 0.18;
+    const mat = new THREE.SpriteMaterial({
+      map: puffTex, transparent: true, depthWrite: false, fog: false,
+      opacity: base, color: new THREE.Color('#ffffff'), rotation: (rr(0, 6.3), 0),   // the draw is kept so the wood grows the same; unrotated, so the lit side stays toward the sun
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(cx + Math.cos(a) * rad, y + (rnd() - 0.5) * 7, cz + Math.sin(a) * rad);
+    sp.scale.set(size, size, 1);
+    clouds.add(sp);
+    puffs.push({ sp, base });
+  }
+});
+
+// ---- birds and butterflies ----------------------------------------------------
+// Small creatures living among the trees, in the wood's own space, so they rise
+// past the lens with the canopy as the visitor climbs. Birds flit from perch to
+// perch in the mid canopy with quick wingbeats; butterflies wander lower, slowly,
+// on soft fluttering wings. Each is a little sprite painted once.
+const cr = mulberry(4242);   // their own numbers: the wood is untouched
+function creatureSprite(kind, tint) {
+  const S = 64, c = document.createElement('canvas'); c.width = S * 2; c.height = S;   // two frames: wings up, wings down
+  const x = c.getContext('2d');
+  for (let f = 0; f < 2; f++) {
+    x.save(); x.translate(S * f + S / 2, S / 2);
+    if (kind === 'bird') {
+      // seen from below: a small dark body, two wings swept back, a fanned tail
+      x.fillStyle = '#2a2320';
+      x.beginPath(); x.ellipse(0, 0, 5, 11, 0, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.moveTo(0, 12); x.lineTo(-5, 20); x.lineTo(5, 20); x.closePath(); x.fill();
+      const lift = f ? 6 : -4;
+      for (const sx of [-1, 1]) { x.beginPath(); x.moveTo(sx * 2, -3); x.quadraticCurveTo(sx * 18, -10 + lift, sx * 26, 2 + lift); x.quadraticCurveTo(sx * 14, 4 + lift * 0.4, sx * 2, 6); x.closePath(); x.fill(); }
+    } else {
+      // a butterfly: four rounded wings in its colour, a thin body
+      const open = f ? 1 : 0.35;
+      x.fillStyle = tint;
+      for (const sx of [-1, 1]) {
+        x.beginPath(); x.ellipse(sx * 12 * open, -5, 11 * open, 9, sx * 0.3, 0, Math.PI * 2); x.fill();
+        x.beginPath(); x.ellipse(sx * 9 * open, 7, 8 * open, 7, -sx * 0.2, 0, Math.PI * 2); x.fill();
+      }
+      x.fillStyle = 'rgba(40, 25, 15, 0.9)';
+      x.beginPath(); x.ellipse(0, 1, 1.6, 12, 0, 0, Math.PI * 2); x.fill();
+    }
+    x.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.repeat.set(0.5, 1);
+  return tex;
+}
+const creatures = [];
+const BUTTERFLY_TINTS = ['#f4b929', '#f3a6bb', '#f5f0e4', '#e9571c', '#c8dd3c'];
+function addCreature(kind) {
+  const tex = creatureSprite(kind, BUTTERFLY_TINTS[Math.floor(cr() * BUTTERFLY_TINTS.length)]);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+  const size = kind === 'bird' ? 1.6 : 0.32;
+  sp.scale.set(size, size, 1);
+  scene.add(sp);
+  // a spot among the leaves, well out from the middle, so they never cross the window of sky overhead
+  const home = () => { const a = cr() * Math.PI * 2, r = 7 + cr() * 9; return new THREE.Vector3(Math.cos(a) * r, kind === 'bird' ? 24 + cr() * 14 : 16 + cr() * 10, Math.sin(a) * r); };
+  creatures.push({ kind, sp, tex, from: home(), to: home(), t: cr(), speed: kind === 'bird' ? 0.22 + cr() * 0.18 : 0.06 + cr() * 0.05, wing: cr() * 6.3, wingHz: kind === 'bird' ? 9 : 4.5, rest: 0, ph: cr() * 6.3 });
+}
+for (let i = 0; i < 7; i++) addCreature('butterfly');   // (birds are drawn too, but none are let out)
+const cv = new THREE.Vector3();
+function flyCreatures(t, dt) {
+  for (const c of creatures) {
+    if (c.rest > 0) { c.rest -= dt; } else {
+      c.t += dt * c.speed * (reduceMotion ? 0 : 1);
+      if (c.t >= 1) { const a = cr() * Math.PI * 2, r = 7 + cr() * 9; c.from.copy(c.to); c.to.set(Math.cos(a) * r, c.kind === 'bird' ? 24 + cr() * 14 : 16 + cr() * 10, Math.sin(a) * r); c.t = 0; c.rest = c.kind === 'bird' ? 1 + cr() * 4 : 0; }
+    }
+    const k = c.kind === 'bird' ? c.t * c.t * (3 - 2 * c.t) : c.t;
+    cv.lerpVectors(c.from, c.to, k);
+    // birds arc up between perches; butterflies wander in a loose spiral
+    if (c.kind === 'bird') cv.y += Math.sin(k * Math.PI) * 3;
+    else { cv.x += Math.sin(t * 1.1 + c.ph) * 0.6; cv.y += Math.sin(t * 1.7 + c.ph) * 0.4; cv.z += Math.cos(t * 0.9 + c.ph) * 0.6; }
+    c.sp.position.copy(cv);
+    const beating = c.rest <= 0 || c.kind === 'butterfly';
+    c.tex.offset.x = beating && Math.sin(t * c.wingHz * 2 * Math.PI + c.wing) > 0 ? 0.5 : 0;
+    c.sp.material.rotation = c.kind === 'bird' ? Math.atan2(c.to.x - c.from.x, c.to.z - c.from.z) : Math.sin(t * 0.8 + c.ph) * 0.4;
+    // fade out when very close to the lens, so nothing smacks into the eye
+    c.sp.material.opacity = sstep(1.5, 4, c.sp.position.distanceTo(camera.position));
+  }
+}
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---- camera + flight -------------------------------------------------------
+const flash = document.getElementById('flash');
+const msg = document.getElementById('msg');
+let skyStart = null; // moment the camera clears the treetops
+// the highest leaf in the wood: once the upward-looking camera is above it, no leaf is in view
+let LEAF_TOP = 0;
+for (let i = 1; i < leaves.pos.length; i += 3) LEAF_TOP = Math.max(LEAF_TOP, leaves.pos[i]);
+LEAF_TOP += 1;
+// The blue-to-white wash is scrubbed by scrolling, not by time: once the flight
+// has landed in the blue, the first screen-height of scroll carries the sky to
+// the white that the rest of the site sits on. Scrolling back up returns the blue.
+const scrollcue = document.getElementById('scrollcue');
+const menu = document.getElementById('menu');
+const thread = document.getElementById('thread');
+let landed = false;
+history.scrollRestoration = 'manual';
+scrollTo(0, 0);
+// The climb is driven by scrolling: this much of the page carries the camera from
+// the opening view to the top of the trees, and a little more holds the sky still
+// while the words are read, before the work scrolls in.
+const FLIGHT_VH = () => P.flightVh, REST_VH = () => P.restVh;
+const smoother = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * k * (k * (k * 6 - 15) + 10); };
+// The sky no longer washes to white: the page below is laid straight on the blue.
+// (The wash machinery is kept, held at zero, in case it is wanted back.)
+const washProgress = () => 0;
+const words = { html: '', shownAt: null, hiddenAt: null };
+function say(html) {
+  if (!html) { msg.classList.remove('show'); if (words.shownAt !== null) { words.hiddenAt = clock.getElapsedTime(); words.shownAt = null; } return; }
+  msg.innerHTML = html;
+  msg.classList.add('show');
+  words.html = html; words.shownAt = clock.getElapsedTime(); words.hiddenAt = null;
+  paintWords();
+}
+// white over blue sky, darkening to black as the sky washes out
+// white over the blue sky, settling into a deeper shade of that same blue on the wash
+const DEEP_SKY = [2, 56, 122]; // #02387A, the sky's #0466C8 taken darker
+function inkFor(white) {
+  const ch = (i) => Math.round(255 + (DEEP_SKY[i] - 255) * white);
+  document.documentElement.style.setProperty('--ui', `rgba(${ch(0)}, ${ch(1)}, ${ch(2)}, ${(0.75 + 0.2 * white).toFixed(2)})`);
+}
+
+// camera height slider: 0% is where the scene starts, 100% is the top of the
+// trees. Snapped stops, eased between while the viewer is at rest.
+// The scene opens at 50%; once touched, the slider snaps to steps of 25.
+const zoomBox = document.getElementById('zoom');
+const zoomRange = document.getElementById('zoomRange');
+let heightPct = QS.has('h') ? Number(QS.get('h')) / 100 : P.startPct / 100;
+const heightFor = (pct) => GROUND_Y + pct * (LEAF_TOP - 1 - GROUND_Y);
+camera.position.y = heightFor(heightPct);
+zoomRange.addEventListener('input', () => {
+  const snapped = Math.round(Number(zoomRange.value) / 25) * 25;
+  zoomRange.value = snapped;
+  heightPct = snapped / 100;
+  zoomRange.setAttribute('aria-valuetext', `${Math.round(heightPct * 100)}%`);
+});
+const replay = document.getElementById('replay');
+// controls must not start a flight
+const soundBtn = document.getElementById('sound');
+for (const el of [document.getElementById('zoom'), replay, soundBtn, menu]) {
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el.addEventListener('keydown', (e) => e.stopPropagation());
+}
+replay.addEventListener('click', () => land());
+const lookNow = { x: 0, y: 0 };  // tiny idle drift of the gaze; no pointer parallax
+let flight = null;               // { start: seconds }
+const SKY_AT = 31; // ~90% of tree height: the second line of text appears here
+const RISE = 150;
+
+// slow lift off the ground, then the shot up through the crown
+const ease = (t) => Math.pow(t, P.easePow);
+
+const AUTO_DELAY = 0; // the flight begins by itself as soon as the page is up (and straight after replay)
+let autoAt = AUTO_DELAY;
+function launch() {
+  if (flight) return;
+  autoAt = null;
+  flight = { smooth: 0, from: camera.position.y };
+  zoomBox.classList.add('off');
+  say(null);
+}
+function land() {
+  flight = null;
+  autoAt = clock.getElapsedTime() + AUTO_DELAY; // replay: rest again, then fly again
+  skyStart = null;
+  landed = false;
+  scrollTo(0, 0);
+  scrollcue.classList.remove('show');
+  replay.classList.remove('show');
+  menu.classList.remove('show');
+  looseLeaves.length = 0; // the opening never has loose leaves
+  settled.length = 0;
+  burstLeaves.length = 0;
+  tramp.shots.length = 0;
+  tramp.stuck = null;
+  jump.state = 'idle';
+  jump.burst = false;
+  if (pileCanvas) pileCanvas.style.transform = '';
+  leavesMade = 0;
+  heroDue = false;
+  inkFor(0);
+  say(null);
+  for (const { sp, base } of puffs) { sp.material.opacity = base; sp.visible = true; }
+  camera.position.set(0, heightFor(heightPct), 0);
+  zoomBox.classList.remove('off');
+  camera.fov = 96;
+  camera.updateProjectionMatrix();
+  sky.material.uniforms.uLift.value = 0;
+  requestAnimationFrame(() => {
+    flash.classList.remove('on');
+    flash.style.opacity = '';
+  });
+}
+
+// ---- music ------------------------------------------------------------------
+// The soundtrack is a YouTube video, played through YouTube's own embedded
+// player (nothing is downloaded or re-hosted). It tries to start with sound the
+// moment the page loads. Most browsers refuse sound before the visitor has
+// touched the page; when that happens the video keeps playing silently, the
+// button shows "off", and the first click, tap or key press anywhere brings the
+// sound in. Either way it fades in slowly and loops through every flight.
+// If the player cannot load (for example inside a sandbox that blocks YouTube),
+// the quiet generated piece below plays instead.
+// The button (or M) turns sound off and on; the choice is remembered.
+const MUSIC_VIDEO = 'UZ9uyQI3pF0';
+const MUSIC_VOLUME = 55;   // 0..100, where the fade ends
+const MUSIC_FADE_S = 12;   // seconds the fade-in takes
+let wantSound = true;      // the visitor's choice
+try { wantSound = localStorage.getItem('fall-sound') !== 'off'; } catch (e) {}
+const AC = window.AudioContext || window.webkitAudioContext;
+const music = { ctx: null, master: null, audible: false, useGenerated: false, fade: 0 };
+let yt = null, ytReady = false, ytFailed = false;
+
+function showSound() {
+  const on = wantSound && music.audible;
+  soundBtn.classList.toggle('off', !on);
+  soundBtn.setAttribute('aria-pressed', String(on));
+  soundBtn.setAttribute('aria-label', on ? 'Turn sound off' : 'Turn sound on');
+}
+
+(function prepareYouTube() {
+  const holder = document.createElement('div');
+  holder.id = 'yt';
+  // kept out of sight: the page is about the wood, the video is only its sound
+  holder.style.cssText = 'position:fixed;left:-400px;bottom:0;width:320px;height:180px;opacity:0;pointer-events:none;';
+  holder.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(holder);
+  const inner = document.createElement('div');
+  inner.id = 'yt-player';
+  holder.appendChild(inner);
+  window.onYouTubeIframeAPIReady = () => {
+    yt = new YT.Player('yt-player', {
+      width: 320, height: 180, videoId: MUSIC_VIDEO,
+      host: 'https://www.youtube-nocookie.com',
+      playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, loop: 1, playlist: MUSIC_VIDEO, playsinline: 1, rel: 0 },
+      events: {
+        onReady: () => { ytReady = true; if (wantSound) soundOn(); },
+        onError: () => { ytFailed = true; fallBack(); },
+        onStateChange: (e) => {
+          // belt and braces for the loop: start over if it ever ends
+          if (e.data === YT.PlayerState.ENDED) { yt.seekTo(0); yt.playVideo(); }
+          if (e.data === YT.PlayerState.PLAYING && wantSound && !yt.isMuted() && !music.audible) heard();
+        },
+      },
+    });
+  };
+})();
+// the player is only fetched once the scene is on screen, so it never competes with the wood for the first second
+let ytAsked = false;
+function loadYouTube() {
+  if (ytAsked) return;
+  ytAsked = true;
+  const tag = document.createElement('script');
+  tag.src = 'https://www.youtube.com/iframe_api';
+  tag.onerror = () => { ytFailed = true; fallBack(); };
+  document.head.appendChild(tag);
+  // if nothing answers in a few seconds, stop waiting and use the generated piece
+  setTimeout(() => { if (!ytReady && !ytFailed) { ytFailed = true; fallBack(); } }, 6000);
+}
+
+// for checking from the console: __music() reports what the soundtrack is doing
+window.__music = () => ({ ytReady, ytFailed, wantSound, audible: music.audible, usingGenerated: music.useGenerated,
+  state: ytReady ? yt.getPlayerState() : null, volume: ytReady ? yt.getVolume() : null, muted: ytReady ? yt.isMuted() : null });
+
+// the sound is really coming out: fade it in, eased so it creeps in at first
+function heard() {
+  music.audible = true;
+  showSound();
+  const t0 = performance.now();
+  const secs = music.fadedOnce ? 1.5 : MUSIC_FADE_S; // the long fade is for the opening only
+  music.fadedOnce = true;
+  clearInterval(music.fade);
+  music.fade = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / (secs * 1000));
+    if (wantSound) yt.setVolume(Math.round(MUSIC_VOLUME * k * k));
+    if (k >= 1) clearInterval(music.fade);
+  }, 120);
+}
+// ask for sound. Called at load, and again from the first gesture if the
+// browser turned the load-time attempt down.
+function soundOn() {
+  if (!wantSound || music.audible) return;
+  if (music.useGenerated) {
+    if (!music.ctx && AC) music.ctx = new AC();
+    if (!music.ctx) return;
+    if (!music.master) generated(music.ctx);
+    music.ctx.resume().then(() => {
+      if (music.ctx.state !== 'running' || music.audible) return;
+      music.audible = true;
+      showSound();
+      music.master.gain.setTargetAtTime(wantSound ? 0.5 : 0, music.ctx.currentTime, 4); // slow fade-in here too
+    }).catch(() => {});
+    return;
+  }
+  if (!ytReady) return;
+  const attempt = (music.attempt = (music.attempt || 0) + 1);
+  const rolling = yt.getPlayerState() === YT.PlayerState.PLAYING; // already playing silently
+  yt.unMute();
+  yt.setVolume(0);
+  yt.playVideo();
+  if (rolling) heard();
+  // turned down by the browser: keep the video rolling silently so the sound
+  // can come in without a pause on the first gesture
+  setTimeout(() => {
+    if (music.attempt !== attempt || !wantSound) return;
+    if (yt.getPlayerState() === YT.PlayerState.PLAYING && !yt.isMuted()) return;
+    clearInterval(music.fade);
+    music.audible = false;
+    music.fadedOnce = false;
+    showSound();
+    yt.mute();
+    yt.playVideo();
+  }, 1500);
+}
+function fallBack() {
+  if (music.useGenerated) return;
+  music.useGenerated = true;
+  if (wantSound) soundOn();
+}
+function setSound(on) {
+  wantSound = on;
+  try { localStorage.setItem('fall-sound', on ? 'on' : 'off'); } catch (e) {}
+  if (on) { soundOn(); showSound(); return; }
+  clearInterval(music.fade);
+  music.audible = false;
+  if (ytReady && !music.useGenerated) { yt.mute(); yt.pauseVideo(); }
+  if (music.master) music.master.gain.setTargetAtTime(0, music.ctx.currentTime, 0.2);
+  showSound();
+}
+const toggleSound = () => setSound(!(wantSound && music.audible));
+soundBtn.addEventListener('click', toggleSound);
+// clicks and keys do not start the flight; they only let the sound in when the
+// browser refused it at load
+// every event a browser may count as the visitor's first gesture (iOS Safari
+// only honours the release of a tap, not the press)
+for (const ty of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(ty, () => soundOn());
+addEventListener('keydown', (e) => {
+  if (e.key === 'm' || e.key === 'M') toggleSound(); else soundOn();
+});
+showSound();
+
+function generated(ctx) {
+  const master = ctx.createGain();
+  master.gain.value = 0; // soundOn() fades it in once the context is allowed to run
+  const comp = ctx.createDynamicsCompressor();
+  master.connect(comp).connect(ctx.destination);
+  music.master = master;
+  // long soft echo
+  const delay = ctx.createDelay(1.5); delay.delayTime.value = 0.46;
+  const fb = ctx.createGain(); fb.gain.value = 0.42;
+  const damp = ctx.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 1800;
+  delay.connect(damp).connect(fb).connect(delay);
+  delay.connect(master);
+  const hz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+  // Dm, Bb, F, C: one chord every 10 seconds, voiced low
+  const CHORDS = [[50, 57, 65, 69], [46, 53, 62, 65], [53, 60, 65, 69], [48, 55, 64, 67]];
+  const SCALE = [62, 65, 67, 69, 72, 74, 77, 79]; // D minor pentatonic
+  function pad(notes, at, len) {
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 650;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(0.11, at + 3.5);
+    g.gain.setValueAtTime(0.11, at + len - 1);
+    g.gain.linearRampToValueAtTime(0, at + len + 4);
+    f.connect(g).connect(master);
+    for (const n of notes) for (const det of [-5, 5]) {
+      const o = ctx.createOscillator();
+      o.type = det < 0 ? 'triangle' : 'sine';
+      o.frequency.value = hz(n);
+      o.detune.value = det;
+      o.connect(f);
+      o.start(at);
+      o.stop(at + len + 4.2);
+    }
+  }
+  function pluck(n, at, vel) {
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = hz(n);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(2600, at);
+    f.frequency.exponentialRampToValueAtTime(500, at + 1.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(vel, at + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 2.4);
+    o.connect(f).connect(g);
+    g.connect(master);
+    g.connect(delay);
+    o.start(at);
+    o.stop(at + 2.5);
+  }
+  // look-ahead scheduler, so timing survives a throttled background tab
+  let nextChord = ctx.currentTime + 0.1, chordI = 0, nextPluck = ctx.currentTime + 2, last = 3;
+  setInterval(() => {
+    const horizon = ctx.currentTime + 2.5;
+    while (nextChord < horizon) { pad(CHORDS[chordI++ % CHORDS.length], nextChord, 10); nextChord += 10; }
+    while (nextPluck < horizon) {
+      // wander stepwise through the scale, like leaves coming down one at a time
+      last = Math.max(0, Math.min(SCALE.length - 1, last + Math.floor(Math.random() * 5) - 2));
+      pluck(SCALE[last], nextPluck, 0.1 + Math.random() * 0.08);
+      if (Math.random() < 0.25) pluck(SCALE[last] - 12, nextPluck + 0.02, 0.07);
+      nextPluck += [0.75, 1.5, 1.5, 2.25, 3][Math.floor(Math.random() * 5)];
+    }
+  }, 500);
+}
+
+let poemReady = false;
+function resize() {
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  if (words.html) paintWords();   // the measure of the words follows the window
+  if (poemReady) paintPoem();   // (not yet made on the very first call)
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  // keep the wide-lens feel on portrait screens
+  camera.fov = w > h ? P.fov : P.fovPortrait;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---- loose leaves ---------------------------------------------------------------
+// Painted once as a few sprites, then flown in screen space on an overlay canvas.
+// Each leaf gets a push in some direction, the push gives out, and it sinks
+// slowly in a soft zigzag until it drifts off the bottom, or, once the page has
+// been scrolled to its end, lands in the footer. The first one always
+// runs from the middle of the bottom edge toward the middle of the right edge;
+// the rest start in random places with their own variations of the same motion.
+const leafCanvas = document.getElementById('leaf');
+const lctx = leafCanvas.getContext('2d');
+function sizeLeaves() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  leafCanvas.width = Math.ceil(innerWidth * dpr);
+  leafCanvas.height = Math.ceil(innerHeight * dpr);
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', sizeLeaves);
+sizeLeaves();
+// A falling leaf comes from one of the trees: a maple leaf in the maple's reds and
+// oranges, a beech or birch leaf in gold or green, now and then a willow leaf. Its
+// colour shifts from stalk to tip, some still hold green at the stalk, some carry a
+// few spots or a browning tip. Veins catch the light (paler than the blade, not
+// drawn dark), there is no outline, and the shading is the light falling across it.
+const FALL_KINDS = [['maple', 'flame', 3], ['maple', 'gold', 1.4], ['ovate', 'gold', 2.4], ['ovate', 'olive', 1.2], ['ovate', 'amber', 1], ['lance', 'amber', 0.8]];
+function leafSprite() {
+  let pick = Math.random() * FALL_KINDS.reduce((n, k) => n + k[2], 0), kind = 'maple', fam = 'flame';
+  for (const [k, f, w] of FALL_KINDS) { if ((pick -= w) <= 0) { kind = k; fam = f; break; } }
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  const sh = leafOutline(kind, Math.random);
+  const k = kind === 'lance' ? 116 : kind === 'maple' ? 112 : 104;
+  c.translate(64, 64 + k * 0.5); c.scale(k, k);          // stalk at the bottom, tip at the top
+  const body = () => { c.beginPath(); sh.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
+  const jit = (hex) => { const n = parseInt(hex.slice(1), 16), m = 0.86 + Math.random() * 0.22; return [(n >> 16) * m, ((n >> 8) & 255) * m, (n & 255) * m].map((v) => Math.round(Math.min(255, v))); };
+  const [ca, cb] = FAMILIES[fam].map(jit);
+  const g = c.createLinearGradient(0, 0, 0, -1);
+  const a0 = Math.random() * 0.4;
+  g.addColorStop(0, `rgb(${ca})`); g.addColorStop(Math.min(0.9, a0 + 0.3), `rgb(${ca})`); g.addColorStop(1, `rgb(${cb})`);
+  body(); c.fillStyle = g; c.fill();
+  c.save(); body(); c.clip();
+  if (Math.random() < 0.5 && fam !== 'olive') {           // still green at the stalk
+    const gr = c.createLinearGradient(0, 0, 0, -0.55);
+    gr.addColorStop(0, 'rgba(96, 128, 40, 0.75)'); gr.addColorStop(1, 'rgba(96, 128, 40, 0)');
+    c.fillStyle = gr; c.fillRect(-1, -1.2, 2, 1.4);
+  }
+  if (Math.random() < 0.35) {                             // a browning tip
+    const br = c.createLinearGradient(0, -1, 0, -0.6);
+    br.addColorStop(0, 'rgba(110, 60, 25, 0.55)'); br.addColorStop(1, 'rgba(110, 60, 25, 0)');
+    c.fillStyle = br; c.fillRect(-1, -1.2, 2, 1.4);
+  }
+  for (let i = Math.random() < 0.4 ? 1 + Math.floor(Math.random() * 3) : 0; i > 0; i--) {   // a few spots
+    c.fillStyle = `rgba(90, 50, 20, ${0.25 + Math.random() * 0.3})`;
+    c.beginPath(); c.ellipse((Math.random() - 0.5) * 0.3, -0.25 - Math.random() * 0.55, 0.015 + Math.random() * 0.03, 0.012 + Math.random() * 0.025, Math.random() * 3, 0, Math.PI * 2); c.fill();
+  }
+  c.lineCap = 'round';
+  for (const v of sh.veins) {
+    c.strokeStyle = v[6] ? 'rgba(255, 238, 196, 0.32)' : 'rgba(255, 238, 196, 0.18)'; c.lineWidth = (v[6] ? 1.3 : 0.8) / k;
+    c.beginPath(); c.moveTo(v[0], v[1]); c.quadraticCurveTo(v[2], v[3], v[4], v[5]); c.stroke();
+  }
+  if (sh.mid) { c.strokeStyle = 'rgba(255, 238, 196, 0.38)'; c.lineWidth = 1.5 / k; c.beginPath(); c.moveTo(sh.mid[0], sh.mid[1]); c.lineTo(sh.mid[2], sh.mid[3]); c.stroke(); }
+  // no leaf is one flat colour: a fine mottle of paler and darker flecks
+  for (let i = 0; i < 70; i++) {
+    c.fillStyle = Math.random() < 0.5 ? `rgba(255, 240, 200, ${0.05 + Math.random() * 0.08})` : `rgba(60, 30, 0, ${0.05 + Math.random() * 0.08})`;
+    c.beginPath(); c.arc((Math.random() - 0.5) * 0.7, -0.05 - Math.random() * 0.9, 0.01 + Math.random() * 0.03, 0, Math.PI * 2); c.fill();
+  }
+  // the light across it: brighter toward the upper right, a little shade lower left
+  const l = c.createLinearGradient(0.45, -1, -0.45, 0);
+  l.addColorStop(0, 'rgba(255, 246, 220, 0.16)'); l.addColorStop(0.5, 'rgba(0, 0, 0, 0)'); l.addColorStop(1, 'rgba(40, 20, 0, 0.16)');
+  c.fillStyle = l; c.fillRect(-1, -1.2, 2, 1.4);
+  c.restore();
+  // the stalk: short, a little curved, thicker where it joined the twig
+  const sb = (Math.random() - 0.5) * 0.06;
+  for (const [w, a] of [[2.4, 0.5], [1.4, 0.9]]) {
+    c.strokeStyle = `rgba(110, 72, 38, ${a})`; c.lineWidth = w / k; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(sb, 0.07); c.quadraticCurveTo(sb * 0.3, 0.0, 0, kind === 'maple' ? -0.3 : -0.08); c.stroke();
+  }
+  // shaded twin, blended over whichever half is turned away from the light
+  const dk = document.createElement('canvas');
+  dk.width = dk.height = 128;
+  const d = dk.getContext('2d');
+  d.drawImage(cv, 0, 0);
+  d.globalCompositeOperation = 'source-atop';
+  d.fillStyle = 'rgba(50, 25, 5, 0.5)';
+  d.fillRect(0, 0, 128, 128);
+  return { base: cv, dark: dk };
+}
+// Every leaf is painted for itself: two or three stops picked from anywhere
+// between the four swatches (a touch muted to sit with the faded print), each
+// nudged lighter or darker, so no two leaves share a colour.
+const SWATCHES = [[233, 148, 169], [236, 229, 212], [200, 221, 60], [104, 172, 58], [242, 185, 41], [233, 87, 28], [213, 51, 26]]; // blossom pink, white, lime, green, gold, maple orange, red: what falls from these trees
+function randomLeafColour() {
+  const at = Math.random() * (SWATCHES.length - 1);
+  const i = Math.floor(at), k = at - i;
+  const shade = 0.82 + Math.random() * 0.3;
+  const ch = (n) => Math.max(0, Math.min(255, Math.round((SWATCHES[i][n] + (SWATCHES[i + 1][n] - SWATCHES[i][n]) * k) * shade)));
+  return `rgb(${ch(0)}, ${ch(1)}, ${ch(2)})`;
+}
+const randomLeafSprite = () => leafSprite();
+const looseLeaves = [];
+let lastT = 0, nextLeafAt = 0, heroDue = false, leavesMade = 0;
+function spawnLeaf(t, hero, fromTop) {
+  const W = innerWidth, H = innerHeight;
+  let from, aim;
+  if (fromTop) {
+    // later leaves simply come down from above the frame, already sinking
+    from = { x: W * (0.04 + Math.random() * 0.92), y: -60 };
+    aim = { x: from.x, y: from.y + 1 };
+  } else if (hero) {
+    from = { x: W / 2, y: H + 40 };
+    aim = { x: W + 40, y: H / 2 };
+  } else {
+    // start somewhere along the bottom or the two sides, aimed at a random spot inside
+    const edge = Math.random();
+    if (edge < 0.45) from = { x: Math.random() * W, y: H + 40 };
+    else if (edge < 0.725) from = { x: -40, y: H * (0.25 + Math.random() * 0.7) };
+    else from = { x: W + 40, y: H * (0.25 + Math.random() * 0.7) };
+    aim = { x: W * (0.12 + Math.random() * 0.76), y: H * (0.08 + Math.random() * 0.5) };
+  }
+  const T = hero ? 3.4 + Math.random() * 1.6 : 2.8 + Math.random() * 4.2; // seconds a full crossing would take
+  const total = Math.hypot(aim.x - from.x, aim.y - from.y);
+  looseLeaves.push({
+    x: from.x, y: from.y, from, total,
+    push: fromTop ? { x: 0, y: 0 } : { x: (aim.x - from.x) / T, y: (aim.y - from.y) / T },
+    vx: fromTop ? 0 : (aim.x - from.x) / T, vy: fromTop ? 12 : (aim.y - from.y) / T,
+    giveOut: hero ? 0.4 : 0.2 + Math.random() * 0.55,      // fraction of the way before the push dies
+    fallAt: fromTop ? t : null,
+    depth: Math.random(),                                  // where on the pile's face (or how far back on the ground) it comes to rest
+    // everything below is rolled per leaf, the first one included
+    curl: (Math.random() - 0.5) * 70,                      // the push bends into an arc, px/s sideways
+    swayHz: 1.2 + Math.random() * 1.8,
+    swayAmp: 50 + Math.random() * 140,
+    sway2: 0.15 + Math.random() * 0.5, sway2Hz: 0.35 + Math.random() * 0.5, // a second, slower wander
+    sink: 16 + Math.random() * 30,                         // slow terminal fall, px per second
+    settle: 0.03 + Math.random() * 0.05,                   // how quickly it gives in to the fall
+    size: 22 + Math.random() * 66,
+    sprite: randomLeafSprite(),
+    spin: Math.random() * 6.3,
+    tilt: Math.random() * Math.PI * 2,                                   // every leaf faces its own way
+    drift: (Math.random() < 0.5 ? -1 : 1) * (0.08 + Math.random() * 0.22), // a slow turn, never a spin
+    rock: 0.12 + Math.random() * 0.14, rockHz: 1.6 + Math.random() * 1.2, // how it rocks as it sways
+    turn: 0.18 + Math.random() * 0.2, turnHz: 0.5 + Math.random() * 0.6,  // a slight, slow roll about the spine
+    fold: 0.2 + Math.random() * 0.16,                                     // how cupped the blade is: a soft U
+    born: t,
+  });
+}
+// ---- the pile in the footer --------------------------------------------------
+// A raked-up mound of leaves, painted once onto a canvas inside the footer. The
+// same height curve tells the falling leaves where the pile's surface is, so
+// some come to rest on it and the others on the ground beside it.
+const foot = document.getElementById('foot');
+const pileCanvas = document.getElementById('pile');
+const GROUND_PAD = 34; // the ground line, px above the bottom of the footer
+function pileShape(W) { const s = Math.max(70, Math.min(95, W * 0.07)); return { cx: W * 0.62, s, H: s * 0.72 }; }
+function pileH(x, W) {
+  const p = pileShape(W), u = (x - p.cx) / p.s;
+  if (Math.abs(u) >= 1.6) return 0;
+  const hill = Math.pow(Math.cos((u / 1.6) * Math.PI / 2), 1.5); // a rounded mound, not a cone
+  return p.H * hill * (1 + 0.06 * Math.sin(u * 7) + 0.04 * Math.sin(u * 13 + 1)); // a little lumpy
+}
+const pileSprites = Array.from({ length: 26 }, randomLeafSprite);
+// lying flat: the blade is squashed toward the ground before it is turned
+function layLeaf(c, sprite, x, y, size, roll, squash, shade, alpha) {
+  c.save();
+  c.translate(x, y);
+  c.scale(1, squash);
+  c.rotate(roll);
+  // its shadow: soft, a little down and away from the light, darker where it touches
+  c.filter = 'blur(1.6px)'; c.globalAlpha = 0.34 * alpha;
+  c.drawImage(sprite.dark, -size / 2 + 2, -size / 2 + 4 / squash, size, size);
+  c.filter = 'none'; c.globalAlpha = 0.22 * alpha;
+  c.drawImage(sprite.dark, -size / 2 + 0.5, -size / 2 + 1.2 / squash, size, size);
+  c.globalAlpha = alpha;
+  c.drawImage(sprite.base, -size / 2, -size / 2, size, size);
+  if (shade > 0.01) { c.globalAlpha = shade * alpha; c.drawImage(sprite.dark, -size / 2, -size / 2, size, size); }
+  c.restore();
+}
+function paintPile() {
+  if (!foot) return;
+  const W = foot.clientWidth, Hh = foot.clientHeight;
+  if (!W || !Hh) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  pileCanvas.width = Math.ceil(W * dpr);
+  pileCanvas.height = Math.ceil(Hh * dpr);
+  const c = pileCanvas.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, Hh);
+  const ground = Hh - GROUND_PAD, p = pileShape(W);
+  // its own small seeded generator, so the pile is the same pile after a resize
+  let seed = 90210;
+  const r = () => { seed = (seed + 0x6D2B79F5) | 0; let k = Math.imul(seed ^ (seed >>> 15), 1 | seed); k = (k + Math.imul(k ^ (k >>> 7), 61 | k)) ^ k; return ((k ^ (k >>> 14)) >>> 0) / 4294967296; };
+  const scale = W < 600 ? 0.8 : 1;
+  // soft shadow on the ground under the mound
+  c.save();
+  c.translate(p.cx, ground + 2); c.scale(1, 0.1);
+  const sh = c.createRadialGradient(0, 0, p.s * 0.4, 0, 0, p.s * 2);
+  sh.addColorStop(0, 'rgba(70, 35, 0, 0.26)'); sh.addColorStop(1, 'rgba(70, 35, 0, 0)');
+  c.fillStyle = sh; c.beginPath(); c.arc(0, 0, p.s * 2, 0, Math.PI * 2); c.fill();
+  c.restore();
+  // a small leaf-coloured heart well inside the mound, only so no paper can show
+  // through; the leaves below bury it completely
+  c.beginPath(); c.moveTo(p.cx - p.s * 1.05, ground);
+  for (let x = p.cx - p.s * 1.05; x <= p.cx + p.s * 1.05; x += 4) c.lineTo(x, ground - Math.max(0, pileH(x, W) * 0.78 - 16));
+  c.lineTo(p.cx + p.s * 1.05, ground); c.closePath();
+  c.fillStyle = 'rgb(168, 112, 28)'; c.fill();
+  // loose ones on the ground: thick near the pile, thinning out to the edges
+  for (let i = 0; i < 70; i++) {
+    const near = i < 52;
+    const x = near ? p.cx + (r() + r() + r() - 1.5) * p.s * 3.2 : 70 + r() * (W - 70);   // clear of the X link
+    layLeaf(c, pileSprites[Math.floor(r() * pileSprites.length)], x, ground - r() * 12, (24 + r() * 30) * scale, r() * 6.3, 0.22 + r() * 0.3, 0.1 + r() * 0.2, 1);
+  }
+  // the mound itself, back to front: the first ones down sit deepest in shade
+  const N = Math.round((p.s * p.H) / 22);
+  for (let i = 0; i < N; i++) {
+    const x = p.cx + (r() < 0.5 ? r() * 2 - 1 : (r() + r() - 1)) * p.s * 1.58; // even cover, a little thicker in the middle
+    const h = pileH(x, W);
+    const k = i / N;
+    // early layers fill the body, the last ones favour the surface so the outline reads leafy
+    const v = k < 0.7 ? r() : 0.75 + r() * 0.3;
+    layLeaf(c, pileSprites[Math.floor(r() * pileSprites.length)], x, ground - v * h - 4, (16 + r() * 20) * scale, r() * 6.3, 0.4 + r() * 0.55, 0.5 * Math.pow(1 - k, 1.4) + (1 - v) * 0.12, 1);
+  }
+}
+addEventListener('resize', paintPile);
+paintPile();
+
+// ---- the jump ---------------------------------------------------------------------
+// When the pile scrolls into view a small figure runs in from the left edge,
+// leaps, and lands in the leaves. Some of them fly up and come back down, the
+// pile gives a little, and after a beat a head peeks out of the middle.
+// Clicking the footer afterwards does it again.
+const jump = { state: 'idle', at: 0, burst: false, puff: false };
+const burstLeaves = [];
+// ---- the figure ---------------------------------------------------------------------
+// Everything about her is a number, a switch or a colour in K, so she can be tuned
+// on her own page (kid.html, a dial panel) and the copied values pasted back here.
+const KID_DEFAULTS = {
+  head: 22, bodyW: 19, bodyH: 1.5, legLen: 11, legW: 5, boot: 4.5, armLen: 9, armW: 5, hand: 3, lean: 0.18,
+  curl: 3, volume: 1.09, bob: 0.8, back: 0.5, bounce: 1, fringe: true,
+  eye: 1.3, blushAmount: 0.46, glasses: true, glassSize: 5.5, glassLine: 1.1,
+  scarfOn: true, scarfLen: 1.55,
+  top: '#991700', trousers: '#15046c', boots: '#2a1d14', scarf: '#bf3100',
+  skin: '#eebb93', hair: '#5b3519', specs: '#2f5d3e', blush: '#f0788c', ink: '#2a1d14',
+};
+const K = { ...KID_DEFAULTS };
+// ---- the painter --------------------------------------------------------------------
+// At the foot of the page the sky turns out to be a wall, and someone is still
+// painting it. The sky itself is the paint: above the roller's ragged edge the
+// real sky shows through, with the marks of the roller in it; below is bare
+// plaster, lit from the upper left like the wood. She is seen from behind in a
+// white sun hat, red top and denim shorts, a roller on a long pole, drawn with
+// light and shade rather than flat colour, and she keeps rolling the blue on.
+const wallEl = document.getElementById('paint'), wallC = document.getElementById('wall');
+const wctx = wallC.getContext('2d');
+const SKY_PAINT = '#3a80d8', SKY_WET = '#2a66b8';
+const wr = mulberry(1212);
+// plaster texture, made once
+const plasterTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d');
+  for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${wr() < 0.5 ? '255,255,255' : '60,50,40'}, ${(0.02 + wr() * 0.05).toFixed(3)})`; x.fillRect(wr() * 256, wr() * 256, 1 + wr() * 3, 1 + wr() * 2); }
+  for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(80,70,60,${(0.015 + wr() * 0.02).toFixed(3)})`; x.fillRect(wr() * 256, 0, 1 + wr() * 2, 256); }
+  return wctx.createPattern(c, 'repeat');
+})();
+const roller = { x: 0.5, next: 0, from: 0.5, to: 0.5, at: 0 };
+const passes = [];   // the roller's recent passes: [x, how far down it went, when]
+function paintWall(t) {
+  if (wallEl.hidden) return;
+  const r = wallEl.getBoundingClientRect();
+  if (r.top > innerHeight + 40 || r.bottom < -40) return;   // off screen: nothing to do
+  const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.max(1, r.width), H = Math.max(1, r.height);
+  if (wallC.width !== Math.ceil(W * dpr) || wallC.height !== Math.ceil(H * dpr)) { wallC.width = Math.ceil(W * dpr); wallC.height = Math.ceil(H * dpr); }
+  const c = wctx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  const edge = H * 0.4, stroke = Math.max(48, W / 24);
+  const colTop = (i) => edge + Math.sin(i * 1.7) * 8 + Math.sin(i * 0.6 + 1) * 14 + ((i * 7) % 5) * 5;   // where each roller pass stopped
+  const edgeAt = (x) => colTop(Math.floor(x / stroke));
+  // the roller: every few seconds it moves to a new pass and runs it down
+  const live = !reduceMotion;
+  if (live && t >= roller.next) { roller.from = roller.x; roller.to = 0.08 + wr() * 0.84; roller.at = t; roller.next = t + 3.2 + wr() * 1.6; passes.push({ x: roller.to, at: t + 0.9 }); if (passes.length > 6) passes.shift(); }
+  const mv = Math.min(1, (t - roller.at) / 0.9), mk = mv * mv * (3 - 2 * mv);
+  roller.x = roller.from + (roller.to - roller.from) * mk;
+  const down = live ? Math.max(0, Math.sin((t - roller.at - 0.9) * 1.6)) : 0.5;   // after arriving, the roller runs down and back up
+  const rx = roller.x * W, ry = edgeAt(rx) + down * stroke * 1.3;
+  // bare plaster below the edge, lit from the upper left
+  const pg = c.createLinearGradient(0, edge, 0, H);
+  pg.addColorStop(0, '#e9e4d8'); pg.addColorStop(1, '#cfc7b8');
+  c.fillStyle = pg;
+  c.beginPath(); c.moveTo(0, H); c.lineTo(0, edgeAt(0));
+  for (let x = 0; x <= W + stroke; x += stroke) { const i = Math.floor(x / stroke); c.lineTo(x, colTop(i)); c.lineTo(x + stroke, colTop(i)); }
+  c.lineTo(W, H); c.closePath(); c.fill();
+  c.save(); c.clip();   // the texture and the light only on the plaster, never on the sky
+  c.fillStyle = plasterTex; c.fillRect(0, 0, W, H);
+  const lg = c.createLinearGradient(0, 0, W, 0); lg.addColorStop(0, 'rgba(255,255,255,0.08)'); lg.addColorStop(1, 'rgba(40,30,20,0.12)');
+  c.fillStyle = lg; c.fillRect(0, 0, W, H);
+  c.restore();
+  // the roller's marks in the painted sky above the edge: faint vertical streaks that fade up into clean sky
+  for (let i = 0; i * stroke < W + stroke; i++) {
+    const x = i * stroke, top = colTop(i), g = c.createLinearGradient(0, top - stroke * 1.8, 0, top);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, `rgba(255,255,255,${(0.05 + ((i * 3) % 4) * 0.02).toFixed(3)})`);
+    c.fillStyle = g; c.fillRect(x + 2, top - stroke * 1.8, stroke - 4, stroke * 1.8);
+    c.fillStyle = 'rgba(20,50,110,0.07)'; c.fillRect(x, top - stroke * 1.2, 2, stroke * 1.2);
+  }
+  // a thin lip of thicker paint along the edge
+  c.strokeStyle = 'rgba(20,50,110,0.22)'; c.lineWidth = 2;
+  c.beginPath(); for (let x = 0; x <= W + stroke; x += stroke) { const i = Math.floor(x / stroke); c.moveTo(x, colTop(i) + 1); c.lineTo(x + stroke, colTop(i) + 1); } c.stroke();
+  // recent passes still wet: a band of darker, glossier blue under the edge, drying back to the wall's blue
+  for (const p of passes) {
+    const age = t - p.at; if (age < 0) continue;
+    const x = Math.floor((p.x * W) / stroke) * stroke, top = colTop(Math.floor(x / stroke)), len = Math.min(stroke * 1.3, Math.max(0, age) * 60);
+    const g = c.createLinearGradient(0, top, 0, top + len);
+    g.addColorStop(0, SKY_WET); g.addColorStop(1, SKY_PAINT);
+    c.fillStyle = g; c.globalAlpha = Math.max(0, 1 - age / 9); c.fillRect(x + 1, top - 2, stroke - 2, len + 2);
+    c.fillStyle = 'rgba(255,255,255,0.12)'; c.fillRect(x + 6, top, 3, len);
+    c.fillStyle = SKY_WET; c.fillRect(x + stroke * 0.35, top + len, 2.5, Math.min(50, age * 10));
+    c.globalAlpha = 1;
+  }
+  // the painter, from behind, lit from the upper left, with her shadow on the wall
+  const ground = H - 6, k = Math.min(1.1, Math.max(0.6, H / 820)) * 1.12;
+  const px = Math.min(W - 80 * k, Math.max(80 * k, rx - 26 * k));
+  const reach = { x: (rx - px) / k, y: (ry - ground) / k };
+  const skin = (x0, y0, x1, y1) => { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, '#dfae8b'); g.addColorStop(1, '#a9704f'); return g; };
+  const limb = (x0, y0, x1, y1, w0, w1, fill) => {
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
+    c.fillStyle = fill; c.beginPath();
+    c.moveTo(x0 + nx * w0 / 2, y0 + ny * w0 / 2); c.lineTo(x1 + nx * w1 / 2, y1 + ny * w1 / 2); c.arc(x1, y1, w1 / 2, Math.atan2(ny, nx), Math.atan2(ny, nx) + Math.PI);
+    c.lineTo(x0 - nx * w0 / 2, y0 - ny * w0 / 2); c.arc(x0, y0, w0 / 2, Math.atan2(-ny, -nx), Math.atan2(-ny, -nx) + Math.PI); c.closePath(); c.fill();
+  };
+  const hand = { x: 24 + Math.max(-12, Math.min(12, reach.x * 0.06)), y: -250 };
+  const figure = (shadow) => {
+    c.save(); c.translate(px, ground); c.scale(k, k);
+    if (shadow) { c.translate(30, -6); c.scale(1.05, 0.98); }
+    const F = (f) => (shadow ? 'rgba(30,25,20,0.085)' : f);
+    // legs
+    limb(-11, -66, -13, -6, 17, 13, F(skin(-20, -60, 0, -60))); limb(11, -66, 14, -6, 17, 13, F(skin(0, -60, 24, -60)));
+    // shorts
+    c.fillStyle = F((() => { const g = c.createLinearGradient(-28, -100, 28, -56); g.addColorStop(0, '#3a5a8c'); g.addColorStop(1, '#213b63'); return g; })());
+    c.beginPath(); c.roundRect(-28, -104, 56, 46, 9); c.fill();
+    if (!shadow) { c.fillStyle = 'rgba(255,255,255,0.1)'; c.fillRect(-28, -104, 56, 5); c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(-1.5, -98, 3, 38); }
+    // the red top, shaded like cloth
+    c.fillStyle = F((() => { const g = c.createLinearGradient(-26, -180, 30, -100); g.addColorStop(0, '#cf3038'); g.addColorStop(0.55, '#b0242b'); g.addColorStop(1, '#7e181e'); return g; })());
+    c.beginPath(); c.roundRect(-27, -178, 54, 84, 15); c.fill();
+    if (!shadow) { c.strokeStyle = 'rgba(0,0,0,0.12)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-8, -170); c.quadraticCurveTo(-4, -140, -10, -104); c.moveTo(12, -168); c.quadraticCurveTo(8, -140, 14, -106); c.stroke(); }
+    // arms: the right one straight up the pole, the left at her side
+    limb(23, -166, hand.x, hand.y, 13, 9, F(skin(10, -200, 40, -200)));
+    limb(-24, -166, -31, -102, 13, 9, F(skin(-40, -130, -16, -130)));
+    // hair under the hat
+    c.save(); c.translate(0, -192); c.scale(1.55, 1.55);
+    if (shadow) { c.fillStyle = 'rgba(30,25,20,0.085)'; c.beginPath(); c.arc(0, 2, 15 * K.volume, 0, Math.PI * 2); c.fill(); }
+    else { curlScatter(c, (x, y) => Math.hypot(x, y * 0.9) < 15 * K.volume && y > -5, 77); curls(c, 0, 1, 0.25, Math.PI - 0.25, 14 * K.volume);
+      const hg = c.createRadialGradient(-5, -3, 2, 0, 2, 18); hg.addColorStop(0, 'rgba(255,230,200,0.14)'); hg.addColorStop(1, 'rgba(20,10,5,0.38)'); c.fillStyle = hg; c.beginPath(); c.arc(0, 2, 16 * K.volume, 0, Math.PI * 2); c.fill(); }
+    c.restore();
+    // the white sun hat: a wide brim, a soft crown, shade under the brim
+    c.fillStyle = F((() => { const g = c.createLinearGradient(-40, -208, 40, -196); g.addColorStop(0, '#fbfaf6'); g.addColorStop(1, '#d9d4c8'); return g; })());
+    c.beginPath(); c.ellipse(0, -204, 42, 12, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = F((() => { const g = c.createLinearGradient(-24, -236, 24, -206); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#d4cfc2'); return g; })());
+    c.beginPath(); c.ellipse(0, -220, 25, 22, 0, Math.PI, Math.PI * 2); c.fill(); c.fillRect(-25, -220, 50, 15);
+    if (!shadow) { c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.ellipse(0, -204, 42, 12, 0, 0, Math.PI); c.fill(); c.fillStyle = 'rgba(0,0,0,0.1)'; c.fillRect(-25, -208, 50, 4); }
+    // the pole and the roller
+    c.strokeStyle = F('#262629'); c.lineWidth = 3.8; c.beginPath(); c.moveTo(hand.x, hand.y); c.lineTo(reach.x, reach.y + 6); c.stroke();
+    if (!shadow) { c.strokeStyle = 'rgba(255,255,255,0.3)'; c.lineWidth = 1; c.beginPath(); c.moveTo(hand.x - 1, hand.y); c.lineTo(reach.x - 1, reach.y + 6); c.stroke(); }
+    c.fillStyle = F('#6a6e75'); c.beginPath(); c.roundRect(reach.x - 2, reach.y - 2, 4, 10, 2); c.fill();
+    c.fillStyle = F((() => { const g = c.createLinearGradient(0, reach.y - 8, 0, reach.y + 7); g.addColorStop(0, '#4a8fe0'); g.addColorStop(0.5, SKY_WET); g.addColorStop(1, '#1c4a8a'); return g; })());
+    c.beginPath(); c.roundRect(reach.x - 30, reach.y - 8, 60, 15, 7); c.fill();
+    c.restore();
+  };
+  figure(true); figure(false);
+}
+const hexCh = (hex, s) => (parseInt(hex.slice(1), 16) >> s) & 255;
+const shadeHex = (hex, f) => `rgb(${[16, 8, 0].map((s) => Math.max(0, Math.min(255, Math.round(hexCh(hex, s) * f)))).join(', ')})`;
+const alphaHex = (hex, a) => `rgba(${hexCh(hex, 16)}, ${hexCh(hex, 8)}, ${hexCh(hex, 0)}, ${a})`;
+// A full head of small curls. Wherever hair is wanted, curls are scattered from a
+// fixed seed (so they hold still from frame to frame) in three shades, and rows of
+// them are laid along every edge, so the mass never shows a straight line.
+function curlTone(i) { return i % 3 === 1 ? shadeHex(K.hair, 1.22) : i % 3 === 2 ? shadeHex(K.hair, 0.82) : K.hair; }
+function curlRow(c, x0, y0, x1, y1, r) {
+  const n = Math.max(2, Math.round(Math.hypot(x1 - x0, y1 - y0) / (r * 1.15)));
+  for (let i = 0; i <= n; i++) {
+    c.fillStyle = curlTone(i + 1);
+    c.beginPath(); c.arc(x0 + ((x1 - x0) * i) / n + ((i * 5) % 3 - 1) * r * 0.25, y0 + ((y1 - y0) * i) / n + ((i * 7) % 3 - 1) * r * 0.3, r * (0.9 + ((i * 3) % 4) * 0.08), 0, Math.PI * 2); c.fill();
+  }
+}
+function curlScatter(c, inside, seed) {
+  let sd = seed;
+  const rnd = () => { sd = (sd + 0x6D2B79F5) | 0; let k = Math.imul(sd ^ (sd >>> 15), 1 | sd); k = (k + Math.imul(k ^ (k >>> 7), 61 | k)) ^ k; return ((k ^ (k >>> 14)) >>> 0) / 4294967296; };
+  const n = Math.round(Math.min(260, 1500 / (K.curl * K.curl)));
+  for (let i = 0; i < n; i++) {
+    const x = (rnd() * 2 - 1) * 20 * K.volume, y = (rnd() * 2 - 1) * 20 * K.volume, r = K.curl * (0.75 + rnd() * 0.5);
+    if (!inside(x, y)) continue;
+    c.fillStyle = curlTone(i);
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  }
+}
+// a ring of overlapping curls round the outline
+function curls(c, cx, cy, from, to, rad) {
+  const n = Math.max(3, Math.round(((to - from) / 3.6) * 11 * (6.2 / K.curl)));
+  for (let i = 0; i < n; i++) {
+    const a = from + ((to - from) * i) / (n - 1);
+    const out = rad + (i % 2 ? 1.5 : -0.5), r = K.curl + ((i * 7) % 3) * 0.7;
+    c.fillStyle = curlTone(i);
+    c.beginPath(); c.arc(cx + Math.cos(a) * out, cy + Math.sin(a) * out, r, 0, Math.PI * 2); c.fill();
+  }
+}
+// side view, facing right; origin at the feet. pose is 'run' or 'jump'
+function drawKid(c, x, y, k, pose, ph, sy) {
+  c.save();
+  c.translate(x, y);
+  c.scale(k, k * sy);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const air = pose === 'jump';
+  const hip = -K.legLen, seg = K.legLen / 2, arm = K.armLen / 2;
+  const bodyTop = 7 + K.bodyH + K.bodyW / 2, shoulder = -(7 + K.bodyH + K.bodyW * 0.13);
+  const limb = (ox, oy, a, bend, l1, l2, w, col, hand) => {
+    const kx = ox + Math.sin(a) * l1, ky = oy + Math.cos(a) * l1;
+    const fx = kx + Math.sin(a + bend) * l2, fy = ky + Math.cos(a + bend) * l2;
+    c.strokeStyle = col; c.lineWidth = w;
+    c.beginPath(); c.moveTo(ox, oy); c.lineTo(kx, ky); c.lineTo(fx, fy); c.stroke();
+    if (hand) { c.fillStyle = K.skin; c.beginPath(); c.arc(fx, fy, K.hand, 0, Math.PI * 2); c.fill(); }
+    else { c.strokeStyle = hand === false ? shadeHex(K.boots, 0.7) : K.boots; c.lineWidth = w + 1; c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + K.boot, fy); c.stroke(); }
+  };
+  const legA = (p) => Math.sin(p) * 0.85, legB = (p) => -(0.25 + 0.95 * Math.max(0, Math.cos(p)));
+  // far leg, far arm
+  if (air) limb(0, hip, 0.35, -1.25, seg, seg, K.legW, shadeHex(K.trousers, 0.7), false); else limb(0, hip, legA(ph + Math.PI), legB(ph + Math.PI), seg, seg, K.legW, shadeHex(K.trousers, 0.7), false);
+  c.save();
+  c.translate(0, hip);
+  c.rotate(air ? -0.12 : K.lean);                          // leaning into the run
+  if (air) limb(0, shoulder, 2.75, 0.2, arm, arm * 0.9, K.armW, shadeHex(K.top, 0.82), true); else limb(0, shoulder, Math.sin(ph) * 0.9, 1.1, arm, arm * 0.9, K.armW, shadeHex(K.top, 0.82), true);
+  c.restore();
+  // near leg
+  if (air) limb(0, hip, 0.95, -1.5, seg, seg, K.legW, K.trousers); else limb(0, hip, legA(ph), legB(ph), seg, seg, K.legW, K.trousers);
+  c.save();
+  c.translate(0, hip);
+  c.rotate(air ? -0.12 : K.lean);
+  // cartoon proportions: a round little body, stubby limbs, and a big head
+  c.strokeStyle = K.top; c.lineWidth = K.bodyW;             // jumper, round as a bean
+  c.beginPath(); c.moveTo(0, -7); c.lineTo(0, -7 - Math.max(0.01, K.bodyH)); c.stroke();
+  if (K.scarfOn) {
+    // scarf, its tail streaming out behind
+    const sy0 = -bodyTop + 1, L = K.scarfLen;
+    c.strokeStyle = K.scarf; c.lineWidth = 6;
+    c.beginPath(); c.moveTo(-5, sy0); c.quadraticCurveTo(-5 - 11 * L, sy0 - 4 + Math.sin(ph * 1.3) * 3, -5 - 23 * L, sy0 + (air ? -10 : 3) * L + Math.sin(ph) * 5); c.stroke();
+    c.lineWidth = 7; c.beginPath(); c.moveTo(-9, sy0); c.lineTo(10, sy0 + 1); c.stroke();
+  }
+  // the head, drawn in its own units (a radius of 14) and scaled to K.head
+  c.save();
+  c.translate(3, -(bodyTop + K.head * 0.9)); c.scale(K.head / 14, K.head / 14);
+  c.fillStyle = K.skin; c.beginPath(); c.arc(0, 0, 14, 0, Math.PI * 2); c.fill();
+  // the arm of the glasses runs back level and disappears under the hair
+  if (K.glasses) { c.strokeStyle = K.specs; c.lineWidth = K.glassLine; c.beginPath(); c.moveTo(7.5 - K.glassSize * 0.62, -1.4); c.lineTo(-2, -1.8); c.stroke(); }
+  // hair: a mop over the crown and down the back to the jaw, a heavy fringe coming
+  // forward over the brow, and the side falling in front of the ear
+  const from = 1.95 + Math.max(0, 1 - K.bob) * 1.1, vol = K.volume;
+  const ax = Math.cos(from) * 14.5, ay = Math.sin(from) * 14.5, fx = Math.cos(5.62) * 14.5, fy = Math.sin(5.62) * 14.5;
+  // running, the whole mop bobs a beat behind her steps and gives a little; in the air it lifts
+  const bob = air ? -1.3 * K.bounce : -(0.5 + 0.5 * Math.cos(ph * 2 - 0.9)) * 1.3 * K.bounce;   // only ever up from rest, so the fringe never drops over her glasses
+  c.save();
+  c.translate(0, bob);
+  // a little more length low at the back of the head, well clear of the neck; it swings the most
+  for (let j = Math.round(K.back * 2) - 1; j >= 0; j--) curls(c, -1 - j * 0.8, bob * 0.6 * (j + 1), from + 0.3, Math.PI + 0.1 - j * 0.12, (14.6 + j * 2.2) * vol);
+  c.fillStyle = K.hair;
+  c.beginPath(); c.arc(0, 0, 14.5, from, 5.62); c.lineTo(3.5, -6.5); c.lineTo(0.5, 3); c.closePath(); c.fill();
+  const inHair = (x, y) => {
+    const r = Math.hypot(x, y); let a = Math.atan2(y, x); if (a < 0) a += Math.PI * 2;
+    if (r > 15.5 * vol || a < from || a > 5.68) return false;
+    return !(x > 0.5 && y > -7 + x * 0.1) && !(x > -1 && y > 3);     // keeps off the face
+  };
+  curlScatter(c, inHair, 7);
+  curls(c, 0, 0, from, 5.6, 13.5 * vol);
+  curlRow(c, fx, fy, 3.5, -6.5, K.curl);                              // the fringe's lower edge, over the brow
+  curlRow(c, 3.5, -6.5, 0.5, 3, K.curl);                              // down in front of the ear
+  curlRow(c, 0.5, 3, ax, ay, K.curl);                                 // and along the jaw to the nape
+  for (let j = 0; K.bob >= 1 && j <= Math.round((K.bob - 1) * 4); j++) curlRow(c, -13 * vol, 9 + j * 5.5, -3, 10 + j * 5.5, K.curl);
+  c.restore();
+  c.fillStyle = alphaHex(K.blush, K.blushAmount); c.beginPath(); c.arc(5, 6, 3, 0, Math.PI * 2); c.fill();
+  // a standing oval for an eye, and the lens an upright oval too: seen from the side it is narrowed
+  c.fillStyle = K.ink; c.beginPath(); c.ellipse(7.5, -1, K.eye * 0.72, K.eye * 1.3, 0, 0, Math.PI * 2); c.fill();
+  if (K.glasses) { c.strokeStyle = K.specs; c.lineWidth = K.glassLine; c.beginPath(); c.ellipse(7.5, -1, K.glassSize * 0.62, K.glassSize, 0, 0, Math.PI * 2); c.moveTo(7.5 + K.glassSize * 0.62, -2); c.quadraticCurveTo(7.5 + K.glassSize * 0.62 + 1.4, -3.2, 7.5 + K.glassSize * 0.62 + 2.6, -2.2); c.stroke(); }
+  if (air) { c.fillStyle = K.ink; c.beginPath(); c.ellipse(8, 6.5, 2.6, 3.2, 0, 0, Math.PI * 2); c.fill(); }
+  else { c.strokeStyle = K.ink; c.lineWidth = 1.5; c.beginPath(); c.arc(6.5, 4, 4, 0.25, 1.7); c.stroke(); }
+  c.restore();
+  // near arm
+  if (air) limb(0, shoulder, 2.45, 0.25, arm, arm * 0.9, K.armW, K.top, true); else limb(0, shoulder, -Math.sin(ph) * 0.9, 1.1, arm, arm * 0.9, K.armW, K.top, true);
+  c.restore();
+  c.restore();
+}
+// facing us, just the head, for peeking out of the leaves
+function drawPeek(c, x, y, k, blink) {
+  c.save();
+  c.translate(x, y);
+  c.scale((k * K.head) / 14, (k * K.head) / 14);
+  const reach = 0.95 * Math.min(1, K.bob), vol = K.volume;
+  // behind the face: the mass at the sides, down to the jaw (or further, for a longer bob)
+  const low = Math.sin(reach) * 15.5 + Math.max(0, K.bob - 1) * 22;
+  curlScatter(c, (x, y) => Math.hypot(x, y * 0.92) < 17 * vol && Math.hypot(x, y) > 9 && y < low, 11);
+  curls(c, 0, 0, Math.PI - reach, Math.PI * 2 + reach, 15.5 * vol);
+  for (const sx of [-1, 1]) for (let j = 0; K.bob > 1 && j <= Math.round((K.bob - 1) * 4); j++) curlRow(c, sx * 16 * vol, 12 + j * 5.5, sx * 10, 12 + j * 5.5, K.curl);
+  c.fillStyle = K.skin; c.beginPath(); c.arc(0, 0, 15, 0, Math.PI * 2); c.fill();
+  // over the face: the crown, and a heavy curly fringe down to the brows
+  c.fillStyle = K.hair; c.beginPath(); c.arc(0, 0, 15.6, Math.PI + 0.62, Math.PI * 2 - 0.62); c.closePath(); c.fill();
+  curlScatter(c, (x, y) => Math.hypot(x, y) < 16 * vol && y < (K.fringe ? -6.5 : -10), 23);
+  for (const sx of [-1, 1]) curlRow(c, sx * 15, -7, sx * 13.5, 4, K.curl);          // the sides coming in over the temples
+  if (K.fringe) { curlRow(c, -13, -7.5, 13, -7.5, K.curl); curlRow(c, -11.5, -5.6, 11.5, -5.6, K.curl * 0.9); }
+  else curlRow(c, -11, -10.5, 11, -10.5, K.curl);
+  c.fillStyle = alphaHex(K.blush, K.blushAmount);
+  for (const sx of [-1, 1]) { c.beginPath(); c.arc(sx * 9.5, 6.5, 3, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = K.ink; c.strokeStyle = K.ink; c.lineWidth = 1.6; c.lineCap = 'round';
+  for (const sx of [-1, 1]) {
+    c.beginPath();
+    if (blink) { c.moveTo(sx * 6 - 2, 1); c.lineTo(sx * 6 + 2, 1); c.stroke(); }
+    else { c.ellipse(sx * 6, 0.5, K.eye * 0.78, K.eye * 1.35, 0, 0, Math.PI * 2); c.fill(); }   // standing ovals
+  }
+  if (K.glasses) {
+    c.strokeStyle = K.specs; c.lineWidth = K.glassLine;
+    const g = K.glassSize + 0.2, gx = Math.max(6, g + 1.3);   // always room for the bridge over the nose
+    c.beginPath();
+    for (const sx of [-1, 1]) { c.moveTo(sx * gx + g, 0.5); c.arc(sx * gx, 0.5, g, 0, Math.PI * 2); }
+    c.moveTo(-gx + g, -0.3); c.quadraticCurveTo(0, -2.2, gx - g, -0.3);
+    c.stroke();
+  }
+  c.restore();
+}
+// the tuned values from kid.html ride along when this page is opened with #dials
+if (location.hash.includes('dials')) { try { Object.assign(K, JSON.parse(localStorage.getItem('fall-kid') || '{}')); } catch (e) { /* storage blocked */ } }
+// leaves thrown up by a landing: up and out from around atX, then back down onto the pile
+function tossLeaves(W, n, power, atX, spread) {
+  for (let i = 0; i < n; i++) {
+    const fx = atX + (Math.random() * 2 - 1) * spread;
+    burstLeaves.push({
+      fx, fy: -pileH(fx, W) * 0.84 - 4,                       // relative to the ground line
+      vx: ((fx - atX) / spread) * 170 * power + (Math.random() - 0.35) * 130 * power,
+      vy: -(140 + Math.random() * 300) * power,
+      roll: Math.random() * 6.3, turn: (Math.random() - 0.5) * 7, size: (20 + Math.random() * 24) * (W < 600 ? 0.8 : 1),
+      sprite: pileSprites[Math.floor(Math.random() * pileSprites.length)], depth: Math.random(), ph: Math.random() * 6.3,
+    });
+  }
+}
+// the pile gives under a landing and wobbles back
+let pileHitAt = -10;
+function wobblePile(t, W) {
+  const e = t - pileHitAt;
+  if (e > 2.1) return;
+  const sc = 1 - 0.08 * Math.exp(-4 * e) * Math.cos(13 * e);
+  pileCanvas.style.transformOrigin = `${pileShape(W).cx}px ${foot.clientHeight - GROUND_PAD}px`;
+  pileCanvas.style.transform = e < 2 ? `scaleY(${sc.toFixed(4)})` : '';
+}
+function flyBurst(t, dt, fr, groundY) {
+  const W = fr.width;
+  for (let i = burstLeaves.length - 1; i >= 0; i--) {
+    const B = burstLeaves[i];
+    B.vy += 520 * dt;
+    B.vx -= B.vx * 1.5 * dt;
+    if (B.vy > 0) { B.vy -= B.vy * 2.2 * dt; B.vx += Math.sin(t * 3 + B.ph) * 60 * dt; }   // flutters on the way down
+    B.fx += B.vx * dt; B.fy += B.vy * dt;
+    B.turn -= B.turn * 1.2 * dt;
+    B.roll += B.turn * dt;
+    const h = pileH(B.fx, W);
+    const restY = -(h > 6 ? h * (0.3 + 0.68 * B.depth) : B.depth * 12);
+    if (B.vy > 0 && B.fy >= restY) {
+      settled.push({ sprite: B.sprite, fx: B.fx, fy: restY - GROUND_PAD, size: B.size, roll: B.roll, rollTo: 0, squash: h > 6 ? 0.45 + Math.random() * 0.45 : 0.24 + Math.random() * 0.26, at: t, goneAt: 0 });
+      burstLeaves.splice(i, 1);
+      continue;
+    }
+    layLeaf(lctx, B.sprite, fr.left + B.fx, groundY + B.fy, B.size, B.roll, 0.85, 0, 1);
+  }
+}
+function flyJump(t, dt, fr, groundY) {
+  const W = fr.width, p = pileShape(W);
+  const k = Math.max(0.62, Math.min(1, W / 1400));          // the figure keeps its size whatever the pile's
+  const surf = (x) => groundY - pileH(x, W) * 0.84;          // x in footer coordinates
+  if (jump.state === 'idle') {
+    if (!landed || !W || groundY > innerHeight - 8 || groundY < 0) return;
+    Object.assign(jump, { state: reduceMotion ? 'peek' : 'go', at: t + 0.45, burst: false, puff: false });
+  }
+  const x0 = -50, xTake = Math.max(20, p.cx - Math.max(p.s * 2.4, 190 * k));
+  const RUN = (xTake - x0) / (430 * k), LEAP = 0.72, SINK = 0.22, HIDE = 0.75, RISE = 0.6;
+  let tau = t - jump.at;
+  if (jump.state === 'peek' && reduceMotion) tau = RUN + LEAP + SINK + HIDE + RISE + (t - jump.at);
+  const throwLeaves = (n, power) => tossLeaves(W, n, power, p.cx, p.s * 0.85);
+  if (tau >= 0 && jump.state === 'go') {
+    // everything that goes into the pile disappears below its surface
+    lctx.save();
+    lctx.beginPath();
+    lctx.moveTo(fr.left - 200, -3000); lctx.lineTo(fr.left - 200, groundY + 6);
+    for (let x = p.cx - p.s * 1.6; x <= p.cx + p.s * 1.6; x += 5) lctx.lineTo(fr.left + x, x < p.cx - p.s * 1.5 || x > p.cx + p.s * 1.5 ? groundY + 6 : surf(x) + 6);
+    lctx.lineTo(fr.right + 200, groundY + 6); lctx.lineTo(fr.right + 200, -3000);
+    lctx.closePath(); lctx.clip();
+    if (tau < RUN) {
+      const x = x0 + (xTake - x0) * (tau / RUN), ph = tau * 15;
+      drawKid(lctx, fr.left + x, groundY - Math.abs(Math.sin(ph)) * 3 * k, k, 'run', ph, 1);
+    } else if (tau < RUN + LEAP + SINK) {
+      const q = Math.min(1, (tau - RUN) / LEAP), sink = Math.max(0, (tau - RUN - LEAP) / SINK);
+      const landH = p.H * 0.4 * (1 - sink);
+      const x = xTake + (p.cx - xTake) * Math.min(1, (tau - RUN) / (LEAP + SINK * 0.5));
+      const y = groundY - landH * q - (p.H + 70 * k) * 4 * q * (1 - q) * 0.62;
+      drawKid(lctx, fr.left + x, y, k, 'jump', tau * 9, 1 - 0.62 * sink);
+      if (!jump.burst && q > 0.84) { jump.burst = true; pileHitAt = t; throwLeaves(W < 600 ? 16 : 26, 1); }
+    }
+    lctx.restore();
+  }
+  // the head coming up through the middle
+  const peekFrom = RUN + LEAP + SINK + HIDE;
+  if (tau > peekFrom && (jump.state === 'go' || jump.state === 'peek' || jump.state === 'done')) {
+    const r = Math.min(1, (tau - peekFrom) / RISE);
+    const back = 1 + 2.2 * Math.pow(r - 1, 3) + 1.2 * Math.pow(r - 1, 2);   // rises a touch too far, settles back
+    if (!jump.puff && !reduceMotion) { jump.puff = true; throwLeaves(6, 0.45); }
+    if (r >= 1) jump.state = 'done';
+    const hx = fr.left + p.cx, top = surf(p.cx);
+    const hk = (k * K.head) / 20;                              // the peek scales with her head
+    const hy = top + 42 * hk - (42 * hk + 13 * hk) * back + Math.sin(t * 1.4) * 1.1 * r;
+    lctx.save();
+    lctx.beginPath(); lctx.rect(hx - 80, top - 160, 160, 160 + 5 * k); lctx.clip();
+    drawPeek(lctx, hx, hy, k, (t % 3.7) < 0.13);
+    layLeaf(lctx, pileSprites[3], hx + 10 * hk, hy - 22 * hk, 24 * hk, 0.9, 0.8, 0, 1);   // one caught in the hair
+    lctx.restore();
+    // a few leaves in front, so the head sits in the pile rather than behind a line
+    const cover = [[-27, 4, 1.1, 5], [-14, 8, 3.3, 11], [-2, 10, 4.4, 9], [11, 9, 2.3, 14], [25, 4, 5.6, 20]];
+    for (const [dx, dy, roll, si] of cover) layLeaf(lctx, pileSprites[si], hx + dx * hk, top + (dy + 7) * k, 30 * hk, roll, 0.6, 0.05, r);
+  }
+}
+
+// ---- the other footer: a trampoline ---------------------------------------------------
+// This is the footer visitors get. (The earlier one, where a little figure runs in
+// and jumps into the pile, is kept but hidden: open the page with ?footer=kid.)
+// No figure here: the visitor's own cursor is the
+// one that jumps. Wherever they click above the little trampoline, the cursor is
+// dropped from that spot, straight down or at an angle depending on where they
+// stand, and the trampoline shoots it toward the pile. A dashed line shows the
+// whole flight before they let go, so it can be aimed.
+const FOOT_MODE = new URLSearchParams(location.search).get('footer') === 'kid' ? 'jump' : 'trampoline';
+const mouse = { x: 0, y: 0, seen: false };
+addEventListener('pointermove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.seen = true; });
+const tramp = { shots: [], hitAt: -10, used: false, stuck: null };
+const TRAMP_TILT = 0.16, TRAMP_G = 1800, SHOT_DT = 1 / 120;
+function trampSpot(W) {
+  const p = pileShape(W), k = Math.max(0.62, Math.min(1, W / 1400));
+  return { x: Math.max(64, p.cx - Math.max(p.s * 4.3, 340 * k)), h: 36 * k, w: 104 * k, k };
+}
+// the whole flight worked out ahead of time, in footer coordinates (y is measured
+// from the ground line, negative upward): the drop, the bounce, the arc, the landing
+function plotShot(fx, gy, W) {
+  const T = trampSpot(W), ty = -T.h, fall = ty - gy;
+  if (fall < 30) return null;
+  const t1 = Math.sqrt((2 * fall) / TRAMP_G), vx0 = (T.x - fx) / t1;
+  const pts = [];
+  for (let q = 0; q < t1; q += SHOT_DT) pts.push({ x: fx + vx0 * q, y: gy + 0.5 * TRAMP_G * q * q });
+  const bounceI = pts.length;
+  pts.push({ x: T.x, y: ty });                               // the touch itself, so the drawn line turns on the mat
+  const nx = Math.sin(TRAMP_TILT), ny = -Math.cos(TRAMP_TILT);
+  const d = vx0 * nx + TRAMP_G * t1 * ny;
+  let vx = (vx0 - 2 * d * nx) * 0.82, vy = (TRAMP_G * t1 - 2 * d * ny) * 0.82, x = T.x, y = ty, land = { off: true };
+  for (let i = 0; i < 720; i++) {
+    vy += TRAMP_G * SHOT_DT; x += vx * SHOT_DT; y += vy * SHOT_DT;
+    pts.push({ x, y });
+    const h = pileH(x, W) * 0.84;
+    if (vy > 0 && y >= -h + (h > 6 ? 8 : 0)) { land = { x, y, pile: h > 6, speed: Math.hypot(vx, vy), angle: Math.atan2(vy, vx) }; break; }
+    if (x < -80 || x > W + 80) break;
+  }
+  return { pts, bounceI, land };
+}
+// the ordinary arrow cursor, tip at the origin; rot turns the way its tip points
+const ARROW_TIP = Math.atan2(-0.93, -0.37);
+function drawArrow(c, x, y, rot, scale, alpha) {
+  c.save();
+  c.translate(x, y); c.rotate(rot - ARROW_TIP); c.scale(scale, scale); c.translate(-5, -10);   // turns about its middle
+  c.globalAlpha = alpha;
+  c.beginPath();
+  c.moveTo(0, 0); c.lineTo(0, 17); c.lineTo(4, 13.2); c.lineTo(6.8, 19.6); c.lineTo(9.4, 18.5); c.lineTo(6.7, 12.2); c.lineTo(12, 12.2); c.closePath();
+  c.lineJoin = 'round'; c.lineWidth = 2.2; c.strokeStyle = '#fff'; c.stroke();
+  c.fillStyle = '#111'; c.fill();
+  c.restore();
+}
+function flyTramp(t, dt, fr, groundY) {
+  const W = fr.width;
+  if (!landed || !W || groundY > innerHeight + 40 || groundY < 0) return;
+  const T = trampSpot(W), p = pileShape(W);
+  const tx = fr.left + T.x, ty = groundY - T.h;
+  // The trampoline, seen from a little above: a round black mat hung on springs
+  // inside a padded blue rim, on bent steel legs, with its shadow on the ground.
+  // The mat dips and rings when it is hit.
+  const e = t - tramp.hitAt, dip = e < 1.6 ? 9 * T.k * Math.exp(-4.5 * e) * Math.cos(24 * e) : 0;
+  const cs = Math.cos(TRAMP_TILT), sn = Math.sin(TRAMP_TILT), rx = T.w / 2, ry = T.w * 0.15, u = T.k;
+  const at = (ex, ey) => [tx + ex * cs - ey * sn, ty + ex * sn + ey * cs];   // a point on the tilted frame, on screen
+  lctx.save();
+  lctx.lineCap = 'round'; lctx.lineJoin = 'round';
+  const shade = lctx.createRadialGradient(tx, groundY + 2, 0, tx, groundY + 2, rx * 1.25);
+  shade.addColorStop(0, 'rgba(50, 28, 6, 0.26)'); shade.addColorStop(1, 'rgba(50, 28, 6, 0)');
+  lctx.save(); lctx.translate(tx, groundY + 2); lctx.scale(1, 0.13); lctx.translate(-tx, -groundY - 2);
+  lctx.fillStyle = shade; lctx.beginPath(); lctx.arc(tx, groundY + 2, rx * 1.25, 0, Math.PI * 2); lctx.fill();
+  lctx.restore();
+  // legs: the far pair darker and set in, the near pair lighter, each with a foot
+  for (const [ex, ey, col, wd] of [[-rx * 0.62, -ry * 0.7, '#565b63', 2.6], [rx * 0.62, -ry * 0.7, '#565b63', 2.6], [-rx * 0.8, ry * 0.55, '#8d939b', 3.2], [rx * 0.8, ry * 0.55, '#8d939b', 3.2]]) {
+    const [X, Y] = at(ex, ey), gy = groundY - (ey < 0 ? 3 * u : 0), splay = Math.sign(ex) * 5 * u;
+    lctx.strokeStyle = col; lctx.lineWidth = wd * u;
+    lctx.beginPath(); lctx.moveTo(X, Y); lctx.quadraticCurveTo(X + splay * 0.2, (Y + gy) / 2, X + splay, gy); lctx.stroke();
+    lctx.beginPath(); lctx.moveTo(X + splay - 5 * u, gy); lctx.lineTo(X + splay + 5 * u, gy); lctx.stroke();
+  }
+  lctx.translate(tx, ty); lctx.rotate(TRAMP_TILT);
+  // the padded rim has some thickness: its side first, then its top
+  lctx.fillStyle = '#1f4379'; lctx.beginPath(); lctx.ellipse(0, 4.5 * u, rx, ry, 0, 0, Math.PI * 2); lctx.fill();
+  const pad = lctx.createLinearGradient(0, -ry, 0, ry);
+  pad.addColorStop(0, '#2c5c9f'); pad.addColorStop(1, '#3f74bb');
+  lctx.fillStyle = pad; lctx.beginPath(); lctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); lctx.fill();
+  lctx.strokeStyle = 'rgba(255, 255, 255, 0.35)'; lctx.lineWidth = 1.2 * u;
+  lctx.beginPath(); lctx.ellipse(0, 0, rx * 0.93, ry * 0.9, 0, Math.PI * 1.05, Math.PI * 1.75); lctx.stroke();
+  // the gap where the springs are
+  lctx.fillStyle = '#c9c4b8'; lctx.beginPath(); lctx.ellipse(0, 0.5 * u, rx * 0.8, ry * 0.76, 0, 0, Math.PI * 2); lctx.fill();
+  lctx.strokeStyle = '#6d7077'; lctx.lineWidth = 1.1 * u;
+  lctx.beginPath();
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    lctx.moveTo(ca * rx * 0.8, 0.5 * u + sa * ry * 0.76); lctx.lineTo(ca * rx * 0.68, 0.5 * u + dip * 0.35 + sa * ry * 0.63);
+  }
+  lctx.stroke();
+  // the mat, sagging in the middle when something lands on it
+  const mat = lctx.createRadialGradient(0, dip, 0, 0, dip * 0.5, rx * 0.7);
+  mat.addColorStop(0, dip > 0.5 ? '#0e0e10' : '#1c1b1d'); mat.addColorStop(1, '#2b2a2d');
+  lctx.fillStyle = mat; lctx.beginPath(); lctx.ellipse(0, 0.5 * u + dip * 0.45, rx * 0.7, ry * 0.65 + Math.abs(dip) * 0.25, 0, 0, Math.PI * 2); lctx.fill();
+  lctx.strokeStyle = 'rgba(255, 255, 255, 0.12)'; lctx.lineWidth = 1 * u;
+  lctx.beginPath(); lctx.ellipse(0, 0.5 * u + dip * 0.45, rx * 0.5, ry * 0.42, 0, Math.PI * 1.1, Math.PI * 1.6); lctx.stroke();
+  lctx.restore();
+  lctx.save();
+  lctx.restore();
+  // the flight as it would go from where the cursor is now
+  const aiming = mouse.seen && tramp.shots.length === 0 && mouse.y < ty - 30 && mouse.y > 0;
+  if (aiming) {
+    const plot = plotShot(mouse.x - fr.left, mouse.y - groundY, W);
+    if (plot) {
+      lctx.save();
+      lctx.setLineDash([11, 11]); lctx.lineWidth = 4; lctx.lineCap = 'round'; lctx.lineJoin = 'round';
+      lctx.strokeStyle = 'rgba(2, 56, 122, 0.3)';
+      lctx.beginPath();
+      plot.pts.forEach((q, i) => { if (i % 3 && i !== plot.pts.length - 1 && i !== plot.bounceI) return; const X = fr.left + q.x, Y = groundY + q.y; if (i) lctx.lineTo(X, Y); else lctx.moveTo(X, Y); });
+      lctx.stroke();
+      if (!plot.land.off) { lctx.setLineDash([]); lctx.lineWidth = 2; lctx.beginPath(); lctx.arc(fr.left + plot.land.x, groundY + plot.land.y, 7, 0, Math.PI * 2); lctx.stroke(); }
+      lctx.restore();
+    }
+  }
+  // the last one to land: poking back out of the pile, or stuck in the ground for a while
+  const S = tramp.stuck;
+  if (S) {
+    const age = t - S.at;
+    if (S.pile) {
+      const up = smoother((age - 0.7) / 0.5), top = groundY - pileH(S.x, W) * 0.84;
+      if (up > 0) {
+        lctx.save();
+        lctx.beginPath(); lctx.rect(fr.left + S.x - 40, top - 60, 80, 60 + 4); lctx.clip();
+        drawArrow(lctx, fr.left + S.x, top + 16 - 22 * up, -Math.PI / 2 + Math.sin(t * 2.2) * 0.1 * up, 1.2 * T.k, 1);
+        lctx.restore();
+        layLeaf(lctx, pileSprites[7], fr.left + S.x - 7, top + 5, 24 * T.k, 1.3, 0.6, 0.05, up);
+        layLeaf(lctx, pileSprites[12], fr.left + S.x + 8, top + 6, 24 * T.k, 4.1, 0.6, 0.05, up);
+      }
+    } else {
+      const out = 1 - ramp01((age - 3.5) / 1);
+      if (out <= 0) tramp.stuck = null;
+      else {
+        lctx.save();
+        lctx.beginPath(); lctx.rect(fr.left + S.x - 40, groundY - 60, 80, 60 + 2); lctx.clip();
+        drawArrow(lctx, fr.left + S.x, groundY - 5 * T.k, S.angle, 1.2 * T.k, out);
+        lctx.restore();
+      }
+    }
+  }
+  // cursors in the air
+  for (let i = tramp.shots.length - 1; i >= 0; i--) {
+    const shot = tramp.shots[i], n = shot.plot.pts.length;
+    const at = Math.floor((t - shot.at) / SHOT_DT);
+    if (!shot.bounced && at >= shot.plot.bounceI) { shot.bounced = true; tramp.hitAt = t; }
+    if (at >= n - 1) {
+      const L = shot.plot.land;
+      tramp.shots.splice(i, 1);
+      if (!L.off) {
+        tramp.stuck = { x: L.x, pile: L.pile, angle: L.angle, at: t };
+        if (L.pile) { pileHitAt = t; tossLeaves(W, Math.round((W < 600 ? 9 : 14) * Math.min(1.6, L.speed / 900)), Math.min(1.1, L.speed / 1000), L.x, p.s * 0.55); }
+      }
+      continue;
+    }
+    const a = shot.plot.pts[at], b = shot.plot.pts[Math.min(n - 1, at + 2)];
+    drawArrow(lctx, fr.left + a.x, groundY + a.y, Math.atan2(b.y - a.y, b.x - a.x), 1.2 * T.k, 1);
+  }
+  document.documentElement.style.cursor = tramp.shots.length ? 'none' : '';   // it has left the hand
+}
+const ramp01 = (x) => Math.min(1, Math.max(0, x));
+if (FOOT_MODE === 'trampoline') {
+  addEventListener('pointerdown', (e) => {
+    if (!foot || !landed || tramp.shots.length || (e.target.closest && e.target.closest('a, button'))) return;
+    const fr = foot.getBoundingClientRect(), groundY = fr.bottom - GROUND_PAD;
+    if (groundY > innerHeight + 40 || groundY < 0) return;
+    const plot = plotShot(e.clientX - fr.left, e.clientY - groundY, fr.width);
+    if (!plot) return;
+    tramp.used = true;
+    tramp.shots.push({ plot, at: lastT, bounced: false });
+  });
+}
+// for checking from the console: __jump(1.2) shows the moment 1.2s into the run
+window.__jump = (tau) => Object.assign(jump, { state: 'go', at: lastT - tau, burst: false, puff: false });
+if (foot) foot.addEventListener('click', () => { if (FOOT_MODE === 'jump' && jump.state === 'done' && !reduceMotion) jump.state = 'idle'; });
+
+const settled = [];        // leaves that have landed; they belong to the footer now and scroll with it
+const SETTLED_MAX = 90;    // beyond this the oldest fade away, so it never silts up
+
+// ---- leaves resting on the page ------------------------------------------------------
+// A falling leaf that meets the top edge of something on the page (the line above a
+// work row, or the top of a line of text, the intro words included) lands on it: it
+// settles flat with one soft bounce and a small shadow under it. One that lands half
+// over the end of an edge tips and slides off. A few deep at most, and past a count
+// the oldest fade, so the page never silts up. The mouse is a breeze: resting leaves
+// near it lift off away from it, tumble and drift down again, harder the faster it
+// moves, so an edge can be swept clean. A swipe does the same on a phone.
+const resting = [];
+const REST_MAX = 28;
+const breeze = { x: -999, y: -999, vx: 0, vy: 0, speed: 0, at: 0 };
+function feelBreeze(x, y, stamp) {
+  const dtm = Math.max(0.008, (stamp - breeze.at) / 1000);
+  if (breeze.at && dtm < 0.25) {
+    const vx = (x - breeze.x) / dtm, vy = (y - breeze.y) / dtm;
+    breeze.vx += (vx - breeze.vx) * 0.5; breeze.vy += (vy - breeze.vy) * 0.5;
+  } else { breeze.vx = 0; breeze.vy = 0; }
+  breeze.speed = Math.hypot(breeze.vx, breeze.vy);
+  breeze.x = x; breeze.y = y; breeze.at = stamp;
+}
+addEventListener('pointermove', (e) => feelBreeze(e.clientX, e.clientY, e.timeStamp), { passive: true });
+addEventListener('touchmove', (e) => { const p = e.touches[0]; if (p) feelBreeze(p.clientX, p.clientY, e.timeStamp); }, { passive: true });
+// the edges a leaf can land on: the top edge of each section of the page (today the
+// work list, whose top line is the first row's rule; any section added later joins in)
+function pageEdges() {
+  const out = [], H = innerHeight;
+  document.querySelectorAll('.site > section').forEach((sec, i) => {
+    const first = sec.firstElementChild;
+    if (!first) return;
+    const r = first.getBoundingClientRect();
+    if (r.width < 4 || r.top < -40 || r.top > H + 40) return;
+    out.push({ key: 's' + i, x0: r.left, x1: r.right, y: r.top, page: true, take: 1 });
+  });
+  return out;
+}
+// lift a resting leaf back into the air as a falling one
+function relaunch(t, R, x, y, vx, vy, spinV) {
+  spawnLeaf(t, false, true);
+  const L = looseLeaves[looseLeaves.length - 1];
+  L.x = x; L.y = y; L.from = { x, y }; L.vx = vx; L.vy = vy; L.fallAt = t;
+  L.sprite = R.sprite; L.size = R.size / (P.leafSize || 1);
+  L.born = t - 1; L.drift *= 0.5; L.tilt = R.rollNow - L.drift;     // carries on from the angle it lay at, already fully shown
+  L.tumble = 0; L.tumbleV = spinV; L.noLandUntil = t + 0.3;
+}
+let restEdges = [];
+function tryLand(L, prevY, t, roll, size) {
+  if (L.noLandUntil && t < L.noLandUntil) return false;
+  const off = size * 0.1;
+  for (const E of restEdges) {
+    const ey = E.y - off;
+    if (!(prevY < ey && L.y >= ey)) continue;
+    if (L.x < E.x0 - size * 0.25 || L.x > E.x1 + size * 0.25) continue;
+    if (Math.random() > E.take) continue;                   // some slip past and land lower down
+    const stack = resting.filter((R) => R.key === E.key && !R.goneAt && Math.abs(R.x - L.x) < size * 0.5).length;
+    if (stack >= 3) continue;                               // a few deep at most
+    const over = L.x < E.x0 + size * 0.15 ? -1 : L.x > E.x1 - size * 0.15 ? 1 : 0;
+    resting.push({
+      key: E.key, page: E.page, x: L.x, y: E.y - stack * 2.6 + (E.page ? scrollY : 0),
+      sprite: L.sprite, size, roll0: roll, rollNow: roll,
+      squash: 0.32 + Math.random() * 0.16, at: t, over, goneAt: 0, shade: 0.05 + Math.random() * 0.12,
+    });
+    return true;
+  }
+  return false;
+}
+function restLeaves(t) {
+  restEdges = pageEdges();
+  const live = new Set(restEdges.map((E) => E.key));
+  while (resting.filter((R) => !R.goneAt).length > REST_MAX) resting.find((R) => !R.goneAt).goneAt = t;
+  if (performance.now() - breeze.at > 120) breeze.speed *= 0.8;    // a still mouse is no breeze
+  const fresh = performance.now() - breeze.at < 120;
+  for (let i = resting.length - 1; i >= 0; i--) {
+    const R = resting[i];
+    const x = R.x, y = R.y - (R.page ? scrollY : 0);
+    const age = t - R.at;
+    // its edge gone from the page (the words faded, say): it simply falls
+    if (!R.goneAt && !live.has(R.key) && (!R.page || (y > -40 && y < innerHeight + 40))) {
+      relaunch(t, R, x, y - 4, (Math.random() - 0.5) * 40, 10, (Math.random() - 0.5) * 2);
+      resting.splice(i, 1); continue;
+    }
+    // over the end of its edge: it tips and slides off
+    if (R.over && age > 0.65) {
+      relaunch(t, R, x + R.over * (6 + Math.pow(age - 0.25, 2) * 60), y - 2, R.over * 50, 30, 0);
+      resting.splice(i, 1); continue;
+    }
+    // the breeze
+    const d = Math.hypot(x - breeze.x, y - 3 - breeze.y);
+    const reach = 44 + Math.min(110, breeze.speed * 0.06);
+    if (!R.goneAt && fresh && d < reach && (breeze.speed > 40 || d < 22) && age > 0.3) {
+      const strength = 150 + Math.min(700, breeze.speed * 0.7);
+      let dx = x - breeze.x, dy = y - breeze.y;
+      const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+      // a quick sweep carries leaves along with it, a slow nudge pushes them straight away
+      const m = Math.min(0.6, breeze.speed / 1200);
+      if (breeze.speed > 80) { dx = dx * (1 - m) + (breeze.vx / breeze.speed) * m; dy = dy * (1 - m) + (breeze.vy / breeze.speed) * m; const ml = Math.hypot(dx, dy) || 1; dx /= ml; dy /= ml; }
+      const vx = dx * strength + breeze.vx * 0.25;
+      const vy = Math.min(-90, dy * strength * 0.6 - 150 - breeze.speed * 0.12);
+      relaunch(t, R, x, y - 4, vx, vy, (dx >= 0 ? 1 : -1) * (2.5 + strength / 160));
+      resting.splice(i, 1); continue;
+    }
+    const out = R.goneAt ? 1 - (t - R.goneAt) / 2 : 1;
+    if (out <= 0) { resting.splice(i, 1); continue; }
+    if (y < -60 || y > innerHeight + 60) continue;
+    // Settling. It keeps the way it was facing: it does not turn. It touches down on
+    // one edge and tips over onto its face, quickly, as a leaf does: seen from the
+    // front that is a squash about the point where it touched, which overshoots a
+    // touch and rocks once before it lies still. An overhanging one slides to the drop.
+    const fallFlat = 1 - Math.pow(1 - Math.min(1, age / 0.22), 2);
+    const rock = age > 0.22 ? Math.sin((age - 0.22) * 18) * Math.exp(-(age - 0.22) * 9) * 0.06 : 0;
+    const squash = Math.max(0.12, 1 + (R.squash - 1) * fallFlat + rock);
+    const slide = R.over ? R.over * Math.pow(Math.max(0, age - 0.25), 2) * 60 : 0;
+    R.rollNow = R.roll0;
+    layLeaf(lctx, R.sprite, x + slide, y - R.size * squash * 0.32, R.size, R.roll0, squash, R.shade, out);
+  }
+}
+function flyLeaves(t, dt, aboveTrees) {
+  // a handful in the air at any time for as long as the camera is above the
+  // treetops. The first few are pushed in from the edges; after that they come
+  // down from the top, all the way to the footer.
+  if (!aboveTrees) leavesMade = 0; // back under the canopy: the next visit starts fresh
+  if (heroDue) { heroDue = false; if (leavesMade < P.leafCount) { spawnLeaf(t, true); leavesMade++; nextLeafAt = t + 0.9; } }
+  else if (aboveTrees && t > nextLeafAt && looseLeaves.length < P.leafCount) {
+    const later = leavesMade >= P.leafCount;
+    spawnLeaf(t, false, later);
+    leavesMade++;
+    nextLeafAt = t + (later ? 1.4 + Math.random() * 3 : 0.8 + Math.random() * 1.6);
+  }
+  lctx.clearRect(0, 0, innerWidth, innerHeight);
+  restLeaves(t);
+  // where the footer's ground is on screen right now (no footer: the leaves just fall off the bottom)
+  const fr = foot ? foot.getBoundingClientRect() : null;
+  const groundY = fr ? fr.bottom - GROUND_PAD : Infinity;
+  // landed leaves first, so the ones still falling pass in front of them
+  while (settled.length > SETTLED_MAX && !settled[0].goneAt) settled[0].goneAt = t;
+  for (let i = fr ? settled.length - 1 : -1; i >= 0; i--) {
+    const S = settled[i];
+    const out = S.goneAt ? 1 - (t - S.goneAt) / 3 : 1;
+    if (out <= 0) { settled.splice(i, 1); continue; }
+    const y = fr.bottom + S.fy;
+    if (y < -80 || y > innerHeight + 80) continue;
+    const k = smoother((t - S.at) / 0.9);                  // easing down flat, and down to the size of the pile's own leaves
+    layLeaf(lctx, S.sprite, fr.left + S.fx, y, S.size + (Math.min(S.size, 40) - S.size) * k, S.roll + S.rollTo * k, 1 + (S.squash - 1) * k, 0.12 * k, out);
+  }
+  if (fr) {
+    if (FOOT_MODE === 'trampoline') flyTramp(t, dt, fr, groundY); else flyJump(t, dt, fr, groundY);
+    wobblePile(t, fr.width);
+    flyBurst(t, dt, fr, groundY);
+  }
+  for (let i = looseLeaves.length - 1; i >= 0; i--) {
+    const L = looseLeaves[i];
+    const gone = Math.hypot(L.x - L.from.x, L.y - L.from.y);
+    if (L.fallAt === null && gone > L.total * L.giveOut) L.fallAt = t;
+    // while pushed, the path curls a little to one side of the straight line
+    const arc = L.fallAt === null ? Math.sin(Math.min(1, gone / (L.total * L.giveOut)) * Math.PI) * L.curl : 0;
+    let wantX = L.push.x - (L.push.y / (Math.hypot(L.push.x, L.push.y) || 1)) * arc;
+    let wantY = L.push.y + (L.push.x / (Math.hypot(L.push.x, L.push.y) || 1)) * arc;
+    let ease = 0.08;
+    if (L.fallAt !== null) {
+      const f = t - L.fallAt;
+      // side to side, with a slower second wander so no two zigzags match
+      wantX = (Math.sin(f * L.swayHz + L.spin) + Math.sin(f * L.swayHz * L.sway2Hz + L.spin * 2) * L.sway2) * L.swayAmp * P.leafSway;
+      wantY = Math.min(L.sink, 8 + f * 5) * P.leafFall;    // and slowly down
+      ease = L.settle;
+    }
+    L.vx += (wantX - L.vx) * ease;
+    L.vy += (wantY - L.vy) * ease;
+    // a moving mouse nudges the ones still in the air too
+    if (performance.now() - breeze.at < 120 && breeze.speed > 60) {
+      const bd = Math.hypot(L.x - breeze.x, L.y - breeze.y);
+      if (bd < 90) { const f = (1 - bd / 90) * Math.min(1, breeze.speed / 900); L.vx += breeze.vx * f * 0.12; L.vy += breeze.vy * f * 0.12 - 30 * f; L.tumbleV = (L.tumbleV || 0) + (breeze.vx > 0 ? 1 : -1) * f * 0.6; }
+    }
+    const prevY = L.y;
+    L.x += L.vx * dt;
+    L.y += L.vy * dt;
+    if (L.tumbleV) { L.tumble = (L.tumble || 0) + L.tumbleV * dt; L.tumbleV *= Math.exp(-dt * 1.6); if (Math.abs(L.tumbleV) < 0.02) L.tumbleV = 0; }
+    // each leaf has its own facing and turns only slowly; once it is sinking it
+    // leans into every swing and rocks, as before. No spinning about itself.
+    const age = t - L.born;
+    const sinking = L.fallAt === null ? 0 : Math.min(1, (t - L.fallAt) / 1.5);
+    const lean = (Math.atan2(L.vx, 140) * 0.9 + Math.sin(t * L.rockHz + L.spin) * L.rock) * sinking;
+    const roll = L.tilt + L.drift * age + lean + (L.tumble || 0);
+    const size = L.size * P.leafSize;
+    // meeting the top edge of something on the page: it lands there
+    if (L.fallAt !== null && L.vy > 0 && tryLand(L, prevY, t, roll, size)) { looseLeaves.splice(i, 1); continue; }
+    // touching down: on the face of the pile if it is over it, else on the ground
+    if (fr && L.fallAt !== null && L.vy > 0) {
+      const h = pileH(L.x - fr.left, fr.width);
+      const restY = groundY - (h > 6 ? h * (0.3 + 0.68 * L.depth) : L.depth * 12);
+      if (L.y >= restY) {
+        settled.push({ sprite: L.sprite, fx: L.x - fr.left, fy: restY - fr.bottom, size, roll, rollTo: (Math.random() - 0.5) * 0.5,
+          squash: h > 6 ? 0.45 + Math.random() * 0.45 : 0.24 + Math.random() * 0.26, at: t, goneAt: 0 });
+        looseLeaves.splice(i, 1);
+        continue;
+      }
+    }
+    if (L.y > innerHeight + 70 || L.x < -120 || L.x > innerWidth + 120) { looseLeaves.splice(i, 1); continue; }
+    // The blade is cupped along its spine. Each half is drawn on its own: as the
+    // leaf rolls slowly about the spine one half turns toward us and widens while
+    // the other turns away, narrows and falls into shade.
+    const theta = Math.sin(t * L.turnHz + L.spin) * L.turn;
+    const kl = Math.cos(theta + L.fold), kr = Math.cos(theta - L.fold);
+    if (!L.s3) L.s3 = leafSprite3d(L);
+    const c3 = L.s3.ctx, D = LEAF_DRAW, halfD = D / 2;
+    c3.setTransform(1, 0, 0, 1, 0, 0);
+    c3.clearRect(0, 0, LEAF_PX, LEAF_PX);
+    c3.translate(LEAF_PX / 2, LEAF_PX / 2);
+    c3.rotate(roll);
+    const fade = Math.min(1, (t - L.born) * 2);
+    const halves = [[0, -halfD * kl, halfD * kl + 0.6, kl], [64, 0, halfD * kr, kr]]; // [source x, dest x, dest width, facing]
+    for (const [sx, dx, dw, k] of halves) {
+      c3.globalAlpha = 1;
+      c3.drawImage(L.sprite.base, sx, 0, 64, 128, dx, -halfD, dw, D);
+      c3.globalAlpha = Math.min(0.5, (1 - k) * 4);
+      c3.drawImage(L.sprite.dark, sx, 0, 64, 128, dx, -halfD, dw, D);
+    }
+    L.s3.tex.needsUpdate = true;
+    L.s3.sp.material.opacity = fade;
+    placeAhead(L.s3.sp, L.x, L.y, L.s3.d);
+    const px = (size * LEAF_PX) / D, u3 = unitsPerPx(L.s3.d);
+    L.s3.sp.scale.set(px * u3, px * u3, 1);
+  }
+  // sprites of leaves that are gone
+  for (const sp of camera.children.slice()) if (sp.isSprite && !looseLeaves.some((L) => L.s3 && L.s3.sp === sp)) { camera.remove(sp); sp.material.map.dispose(); sp.material.dispose(); }
+}
+
+// ---- film grain on the white page ---------------------------------------------
+// Over the forest and the sky the grain is drawn inside the finishing pass. On the
+// white page (which is ordinary page content) it is this layer: a tile of dark
+// specks laid over everything, shifted to a new spot many times a second so the
+// grain crawls the way silver halide does. Over white, dark specks at this
+// strength look the same as the hard-light grain used to, and they cost nothing
+// to composite, where a blend-mode layer over the whole page made scrolling jerky.
+const grainW = document.getElementById('grainWhite');
+let washNow = 0;
+const TILE = 192;
+function bakeTiles() {
+  const c = document.createElement('canvas');
+  c.width = c.height = TILE;
+  const cx = c.getContext('2d');
+  const img = cx.createImageData(TILE, TILE);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    // one speck per device pixel: the darker half of the old grain, as black with a little alpha
+    const v = (Math.random() - 0.5) * (P.grainContrast / 255);
+    d[i] = d[i + 1] = d[i + 2] = 0;
+    d[i + 3] = Math.round(Math.max(0, -2 * v) * 255);
+  }
+  cx.putImageData(img, 0, 0);
+  grainW.style.backgroundImage = `url(${c.toDataURL()})`;
+  grainW.style.backgroundRepeat = 'repeat';
+}
+bakeTiles();
+function sizeGrain() {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  grainW.style.backgroundSize = `${(TILE * P.grainSize) / dpr}px ${(TILE * P.grainSize) / dpr}px`;
+}
+let lastGrain = -1;
+const grainShift = { x: 0, y: 0, flick: 0 };   // read by the finishing pass
+function drawGrain() {
+  // a new throw of the grain: the finishing pass uses it for the forest and sky
+  grainShift.x = Math.floor(Math.random() * 256); grainShift.y = Math.floor(Math.random() * 256);
+  grainShift.flick = Math.random() * P.grainFlicker;
+  // the page layer only carries grain onto the white, so it rests until the wash begins
+  const white = washNow > 0.01;
+  grainW.style.display = white ? '' : 'none';
+  if (!white) return;
+  const dpr = Math.min(devicePixelRatio || 1, 2), cell = P.grainSize / dpr;
+  grainW.style.backgroundPosition = `${Math.floor(Math.random() * TILE) * cell}px ${Math.floor(Math.random() * TILE) * cell}px`;
+  grainW.style.opacity = (P.grainOpacity * 0.8 * washNow).toFixed(3);
+}
+addEventListener('resize', () => { sizeGrain(); drawGrain(); });
+sizeGrain();
+drawGrain();
+
+// ---- finishing pass -----------------------------------------------------------
+// The forest is drawn into a buffer of its own, and then one full-screen shader
+// puts it on the canvas with the whole look laid over it: the faded-print grade (the same sums the
+// old CSS filter did), the warm wash, the drifting light leak and the film grain.
+// These used to be separate page layers with blend modes; on a big window the
+// browser spent more time stacking them than the GPU spent on the trees.
+// The forest's buffer is smaller than the canvas and is stretched to it here. The
+// cost of the forest is almost entirely the number of pixels it covers, so on a
+// large window its buffer is held to a fixed budget of pixels; on an ordinary
+// window it is drawn exactly as sharp as it always was. The grain is drawn here at
+// the canvas's own resolution, so it stays pin-sharp whatever the forest's size.
+const SCALE_TOP = Math.min(1, 1.75 / CANVAS_PR);   // the sharpness the forest has always had
+const SCENE_PIXELS = 2.4e6;                         // and the most pixels it is ever drawn at
+const sceneScaleFor = (W, H) => (QS.has('scale') ? Number(QS.get('scale')) : Math.min(SCALE_TOP, Math.sqrt(SCENE_PIXELS / (W * H))));
+// The buffer behaves exactly like the screen: marking it as an "XR" target is how
+// three.js (pinned at r170) is told to tone-map and sRGB-encode into it just as it
+// does for the canvas, so every shader and material keeps producing the very same
+// colours as before. RGBA8 is forced so nothing is converted a second time.
+let sceneRT = null;
+function sceneBuffer(w, h) {
+  if (sceneRT && sceneRT.width === w && sceneRT.height === h) return sceneRT;
+  if (sceneRT) sceneRT.dispose();
+  sceneRT = new THREE.WebGLRenderTarget(w, h, { samples: 4, depthBuffer: true, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, generateMipmaps: false });
+  sceneRT.isXRRenderTarget = true;
+  sceneRT.texture.colorSpace = THREE.SRGBColorSpace;
+  sceneRT.texture.internalFormat = 'RGBA8';
+  sceneRT.scissorTest = true;
+  return sceneRT;
+}
+const noiseTex = (() => {
+  const N = 256, data = new Uint8Array(N * N);
+  for (let i = 0; i < data.length; i++) data[i] = Math.floor(Math.random() * 256);
+  const tx = new THREE.DataTexture(data, N, N, THREE.RedFormat);
+  tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
+  tx.magFilter = tx.minFilter = THREE.NearestFilter;
+  tx.needsUpdate = true;
+  return tx;
+})();
+const GRAIN_BLENDS = ['soft-light', 'hard-light', 'overlay', 'multiply', 'normal'];
+const postMat = new THREE.ShaderMaterial({
+  depthTest: false, depthWrite: false,
+  uniforms: {
+    uFrame: { value: null }, uNoise: { value: noiseTex },
+    uScale: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2(1, 1) },
+    uGrade: { value: new THREE.Vector4(1, 1, 0, 1) },    // saturate, contrast, sepia, brightness
+    uWash: { value: 0 }, uLeak: { value: 0 }, uLeakE: { value: 0 },
+    uGrain: { value: new THREE.Vector4(0, 1, 0.5, 0) },  // opacity, speck size in canvas pixels, contrast, blend
+    uGrainOff: { value: new THREE.Vector2() },
+  },
+  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D uFrame, uNoise; uniform vec2 uScale, uTexel, uGrainOff; uniform vec4 uGrade, uGrain;
+    uniform float uWash, uLeak, uLeakE;
+    varying vec2 vUv;
+    float softD(float b) { return b <= 0.25 ? ((16.0 * b - 12.0) * b + 4.0) * b : sqrt(b); }
+    float softLight(float b, float s) { return s <= 0.5 ? b - (1.0 - 2.0 * s) * b * (1.0 - b) : b + (2.0 * s - 1.0) * (softD(b) - b); }
+    float hardLight(float b, float s) { return s <= 0.5 ? b * 2.0 * s : 1.0 - (1.0 - b) * (2.0 - 2.0 * s); }
+    void main() {
+      vec3 c = texture2D(uFrame, min(vUv * uScale, uScale - 0.5 * uTexel)).rgb;
+      // the grade: saturate, contrast, sepia, brightness, in that order, as the CSS filter did them
+      float s = uGrade.x, q = 1.0 - uGrade.z;
+      c = clamp(mat3(0.213 + 0.787 * s, 0.213 - 0.213 * s, 0.213 - 0.213 * s,
+                     0.715 - 0.715 * s, 0.715 + 0.285 * s, 0.715 - 0.715 * s,
+                     0.072 - 0.072 * s, 0.072 - 0.072 * s, 0.072 + 0.928 * s) * c, 0.0, 1.0);
+      c = clamp((c - 0.5) * uGrade.y + 0.5, 0.0, 1.0);
+      c = clamp(mat3(0.393 + 0.607 * q, 0.349 - 0.349 * q, 0.272 - 0.272 * q,
+                     0.769 - 0.769 * q, 0.686 + 0.314 * q, 0.534 - 0.534 * q,
+                     0.189 - 0.189 * q, 0.168 - 0.168 * q, 0.131 + 0.869 * q) * c, 0.0, 1.0);
+      c = clamp(c * uGrade.w, 0.0, 1.0);
+      // the warm wash: an amber gradient, top to bottom, screened on
+      vec2 p = vec2(vUv.x, 1.0 - vUv.y);   // page coordinates, y downward
+      vec3 wash = mix(vec3(1.0, 0.8392, 0.5882) * 0.16, vec3(1.0, 0.7451, 0.4706) * 0.10, p.y);
+      c += wash * uWash * (1.0 - c);
+      // the light leak: a glow from the upper right that drifts and swells, screened on
+      vec2 lp = (p - 0.5 - vec2(-0.06, 0.08) * uLeakE) / (1.0 + 0.15 * uLeakE) + 0.5;
+      if (lp.x >= 0.0 && lp.x <= 1.0 && lp.y >= 0.0 && lp.y <= 1.0) {
+        float r = length((lp - vec2(0.88, 0.10)) / vec2(0.6, 0.5));
+        vec3 l0 = vec3(1.0, 0.5882, 0.2353) * 0.42, l1 = vec3(1.0, 0.4706, 0.1961) * 0.12;
+        vec3 leak = r < 0.4 ? mix(l0, l1, r / 0.4) : mix(l1, vec3(0.0), clamp((r - 0.4) / 0.3, 0.0, 1.0));
+        c += leak * uLeak * (1.0 - c);
+      }
+      // film grain: fine specks, thrown afresh many times a second
+      float g = texture2D(uNoise, (floor(gl_FragCoord.xy / uGrain.y) + uGrainOff + 0.5) / 256.0).r;
+      float n = clamp(0.502 + (g - 0.5) * uGrain.z, 0.0, 1.0);
+      vec3 gr;
+      if (uGrain.w < 0.5) gr = vec3(softLight(c.r, n), softLight(c.g, n), softLight(c.b, n));
+      else if (uGrain.w < 1.5) gr = vec3(hardLight(c.r, n), hardLight(c.g, n), hardLight(c.b, n));
+      else if (uGrain.w < 2.5) gr = vec3(hardLight(n, c.r), hardLight(n, c.g), hardLight(n, c.b));
+      else if (uGrain.w < 3.5) gr = c * n;
+      else gr = vec3(n);
+      c = mix(c, gr, clamp(uGrain.x, 0.0, 1.0));
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+const postScene = new THREE.Scene();
+const postCam = new THREE.Camera();
+const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
+postQuad.frustumCulled = false;
+postScene.add(postQuad);
+function drawStage(t) {
+  const W = canvas.width, H = canvas.height;
+  if (!W || !H) return;
+  const k = sceneScaleFor(W, H), sw = Math.max(2, Math.round(W * k)), sh = Math.max(2, Math.round(H * k));
+  const rt = sceneBuffer(sw, sh);
+  rt.viewport.set(0, 0, sw, sh);
+  rt.scissor.set(0, 0, sw, sh);
+  renderer.setRenderTarget(rt);
+  renderer.render(scene, camera);
+  // then the finished picture onto the canvas
+  renderer.setRenderTarget(null);
+  const U = postMat.uniforms;
+  U.uFrame.value = rt.texture;
+  U.uScale.value.set(sw / rt.width, sh / rt.height);
+  U.uTexel.value.set(1 / rt.width, 1 / rt.height);
+  U.uGrade.value.set(P.saturate, P.contrast, P.sepia, P.brightness);
+  U.uWash.value = P.wash;
+  U.uLeak.value = P.leak;
+  const swing = (t % 28) / 14, half = swing > 1 ? 2 - swing : swing;   // 14 seconds out, 14 back
+  U.uLeakE.value = reduceMotion ? 0 : half * half * (3 - 2 * half);
+  U.uGrain.value.set(P.grainOpacity + grainShift.flick, P.grainSize * (CANVAS_PR / Math.min(devicePixelRatio || 1, 2)), P.grainContrast / 255, Math.max(0, GRAIN_BLENDS.indexOf(P.grainBlend)));
+  U.uGrainOff.value.set(grainShift.x, grainShift.y);
+  renderer.render(postScene, postCam);
+}
+// ---- words and loose leaves inside the scene --------------------------------------
+// The two lines of words, and the loose leaves, are drawn inside the 3D scene as
+// children of the camera, so they hold their place on screen while the canopy,
+// the branches and the clouds pass in front of or behind them. The words hang
+// a fixed way ahead of the lens; each loose leaf is either a little nearer than
+// the words or a little farther, so some cross in front of them and some behind.
+scene.add(camera);
+const WORDS_D = 60, LEAF_NEAR_D = 42, LEAF_FAR_D = 85;
+const wordsCanvas = document.createElement('canvas');
+let wordsTex = null;   // made fresh whenever the canvas changes size: a GPU texture keeps the size it was first given
+const wordsMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, opacity: 0 });
+const wordsPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), wordsMat);
+wordsPlane.position.set(0, 0, -WORDS_D);
+wordsPlane.frustumCulled = false;
+camera.add(wordsPlane);
+const wordsCss = { w: 1, h: 1 };
+const wordsLayout = { rows: [], lh: 0, sc: 1 };   // where each line of the intro sits, for leaves to land on
+
+function paintWords() {
+  const lines = words.html.replace(/<span class="sub">/g, '\n').replace(/<\/span>|<br>/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+  const maxW = Math.min(Math.max(1, innerWidth) - 48, 660), font = "400 16px 'Inter', system-ui, -apple-system, sans-serif", lh = 16 * 1.55;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const c = wordsCanvas.getContext('2d');
+  c.font = font;
+  // wrap each line to the measure, as the page would
+  const rows = [];
+  for (const line of lines) {
+    let row = '';
+    for (const word of line.split(' ')) {
+      const trial = row ? `${row} ${word}` : word;
+      if (c.measureText(trial).width > maxW && row) { rows.push(row); row = word; } else row = trial;
+    }
+    if (row) rows.push(row);
+  }
+  wordsLayout.rows = rows.map((r) => c.measureText(r).width); wordsLayout.lh = lh;
+  wordsCss.w = Math.ceil(Math.max(1, ...rows.map((r) => c.measureText(r).width)) + 40);   // room for the soft shadow
+  wordsCss.h = Math.ceil(rows.length * lh + 40);
+  const pw = Math.ceil(wordsCss.w * dpr), ph = Math.ceil(wordsCss.h * dpr);
+  if (!wordsTex || wordsCanvas.width !== pw || wordsCanvas.height !== ph) {
+    wordsCanvas.width = pw; wordsCanvas.height = ph;
+    if (wordsTex) wordsTex.dispose();
+    wordsTex = new THREE.CanvasTexture(wordsCanvas);
+    wordsTex.colorSpace = THREE.SRGBColorSpace;
+    wordsMat.map = wordsTex; wordsMat.needsUpdate = true;
+  }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, wordsCss.w, wordsCss.h);
+  c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = 'rgba(255, 255, 255, 0.86)';
+  c.shadowColor = 'rgba(15, 45, 95, 0.55)'; c.shadowBlur = 12 * dpr; c.shadowOffsetY = 1 * dpr;
+  rows.forEach((r, i) => c.fillText(r, wordsCss.w / 2, 20 + lh * (i + 0.5)));
+  c.shadowColor = 'transparent';
+  wordsTex.needsUpdate = true;
+}
+if (document.fonts && document.fonts.load) document.fonts.load("400 16px 'Inter'").then(() => { if (words.html) paintWords(); });
+// how many world units one screen pixel covers at a given distance ahead of the lens
+const unitsPerPx = (d) => (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, innerHeight);
+// a screen position, as a point in front of the camera at distance d
+function placeAhead(obj, x, y, d) {
+  const u = unitsPerPx(d);
+  obj.position.set((x - innerWidth / 2) * u, (innerHeight / 2 - y) * u, -d);
+}
+function placeWords(t) {
+  if (!words.html) return;
+  let a = 0, sc = 1;
+  if (words.shownAt !== null) {
+    const k = Math.min(1, (t - words.shownAt) / 1.1), ks = Math.min(1, (t - words.shownAt) / 1.6);
+    a = k; sc = reduceMotion ? 1 : 0.75 + 0.25 * (1 - Math.pow(1 - ks, 3));   // eases up to full size as it fades in
+  } else if (words.hiddenAt !== null) a = Math.max(0, 1 - (t - words.hiddenAt) / 1.1);
+  wordsMat.opacity = a * (1 - (words.gone || 0));
+  const u = unitsPerPx(WORDS_D);
+  wordsPlane.scale.set(wordsCss.w * u * sc, wordsCss.h * u * sc, 1);
+  wordsLayout.sc = sc;
+}
+// ---- the poem in the canopy -----------------------------------------------------
+// Two lines of Mary Oliver, hung in the wood itself about half way up the trees:
+// the leaves below them pass in front, the leaves above sit behind. The lines are
+// read from the ground and the climb goes up past them.
+// what hangs in the canopy: a greeting, and the name under it in the smaller size
+const POEM = ['Hello, internet stranger. Nice of you to stop by.', 'The leaves are out, stay a while.'];
+const poemCanvas = document.createElement('canvas');
+let poemTex = null;
+const poemMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, opacity: 0 });
+const poemPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poemMat);
+poemPlane.renderOrder = 2;   // after the canopy, so the leaves in front of it keep hiding it
+poemPlane.frustumCulled = false;
+camera.add(poemPlane);
+const poemCss = { w: 1, h: 1 };
+poemReady = true;
+function paintPoem() {
+  const dpr = Math.min(devicePixelRatio || 1, 2), big = P.poemSize, small = Math.round(P.poemSize * 0.8);
+  const fontBig = `400 ${big}px 'Inter', system-ui, -apple-system, sans-serif`, fontSmall = `400 ${small}px 'Inter', system-ui, -apple-system, sans-serif`;
+  const c = poemCanvas.getContext('2d');
+  const maxW = Math.min(Math.max(1, innerWidth) - 48, 760);
+  const rows = [];
+  POEM.forEach((line, i) => {
+    const attribution = false;   // all the lines are read at the same size
+    c.font = attribution ? fontSmall : fontBig;
+    let row = '';
+    for (const word of line.split(' ')) { const trial = row ? `${row} ${word}` : word; if (c.measureText(trial).width > maxW && row) { rows.push({ text: row, attribution }); row = word; } else row = trial; }
+    if (row) rows.push({ text: row, attribution });
+  });
+  const lhBig = big * 1.55, lhSmall = small * 2.4;
+  poemCss.w = Math.ceil(Math.max(1, ...rows.map((r) => { c.font = r.attribution ? fontSmall : fontBig; return c.measureText(r.text).width; })) + 12);
+  poemCss.h = Math.ceil(rows.reduce((h, r) => h + (r.attribution ? lhSmall : lhBig), 0) + 12);
+  const pw = Math.ceil(poemCss.w * dpr), ph = Math.ceil(poemCss.h * dpr);
+  if (!poemTex || poemCanvas.width !== pw || poemCanvas.height !== ph) {
+    poemCanvas.width = pw; poemCanvas.height = ph;
+    if (poemTex) poemTex.dispose();
+    poemTex = new THREE.CanvasTexture(poemCanvas);
+    poemTex.colorSpace = THREE.SRGBColorSpace;
+    poemMat.map = poemTex; poemMat.needsUpdate = true;
+  }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, poemCss.w, poemCss.h);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  let y = 6;
+  for (const r of rows) {
+    const lh = r.attribution ? lhSmall : lhBig;
+    c.font = r.attribution ? fontSmall : fontBig;
+    c.fillStyle = r.attribution ? 'rgba(255, 255, 255, 0.7)' : 'rgba(255, 255, 255, 0.95)';
+    c.fillText(r.text, poemCss.w / 2, y + lh / 2);
+    y += lh;
+  }
+  poemTex.needsUpdate = true;
+}
+if (document.fonts && document.fonts.load) document.fonts.load("500 24px 'Inter'").then(paintPoem);
+function placePoem(t) {
+  const d = heightFor(P.poemPct / 100) - camera.position.y;   // how far above the lens the lines hang
+  if (d < 2.5) { poemMat.opacity = 0; return; }
+  poemPlane.position.set(0, 0, -d);
+  const u = unitsPerPx(d), sc = 1;
+  poemPlane.scale.set(poemCss.w * u * sc, poemCss.h * u * sc, 1);
+  // in from the arrival, out as the camera comes up to it
+  const inK = arrival.done ? Math.min(1, (t - (arrival.doneAt || t)) / 1.2) : 0;
+  poemMat.opacity = inK * sstep(2, 5, d);
+}
+// each loose leaf is painted into its own small canvas every frame (the same
+// strokes as before), shown on a sprite that sits nearer or farther than the words
+const LEAF_PX = 256, LEAF_DRAW = 200;
+function leafSprite3d(L) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = LEAF_PX;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+  sp.frustumCulled = false;
+  camera.add(sp);
+  return { cv, ctx: cv.getContext('2d'), tex, sp, d: Math.random() < 0.5 ? LEAF_NEAR_D : LEAF_FAR_D };
+}
+function dropLeafSprite(L) {
+  if (!L.s3) return;
+  camera.remove(L.s3.sp); L.s3.tex.dispose(); L.s3.sp.material.dispose(); L.s3 = null;
+}
+// ---- arrival ---------------------------------------------------------------------
+// The scene comes into view by itself as soon as it is ready: it fades up from
+// the blue, soft and a little over-bright at first, and pulls sharp as it arrives.
+// Nothing is asked of the visitor; scrolling opens once it is here.
+const ARRIVE_HOLD = 0, ARRIVE_FADE = 1.6;
+const arrival = { start: null, done: reduceMotion };
+document.documentElement.classList.toggle('locked', !arrival.done);
+document.documentElement.classList.toggle('arriving', !arrival.done);
+if (arrival.done) loadYouTube();
+function arrive(t) {
+  if (arrival.done) return;
+  if (arrival.start === null) { if (framesDrawn < 2) return; arrival.start = t; }
+  const k = Math.min(1, Math.max(0, (t - arrival.start - ARRIVE_HOLD) / ARRIVE_FADE));
+  const e = k * k * (3 - 2 * k), haze = 1 - e;
+  canvas.style.opacity = e.toFixed(3);
+  canvas.style.filter = haze > 0.01 ? `blur(${(haze * 12).toFixed(1)}px) brightness(${(1 + haze * 0.25).toFixed(2)})` : '';
+  if (k >= 1) {
+    arrival.done = true; arrival.doneAt = t;
+    canvas.style.opacity = ''; canvas.style.filter = '';
+    document.documentElement.classList.remove('locked', 'arriving');
+    loadYouTube();
+  }
+}
+let framesDrawn = 0;
+const clock = new THREE.Clock();
+// for checking from the console: __stage() reports where the camera is and what is being drawn
+window.__stage = () => ({ camera: camera.position.toArray().map((v) => +v.toFixed(2)), fov: camera.fov, framesDrawn, flying: !!flight, scrollY, scale: +sceneScaleFor(canvas.width, canvas.height).toFixed(3), canvas: [canvas.width, canvas.height], leafTop: +LEAF_TOP.toFixed(2), words: { shownAt: words.shownAt, hiddenAt: words.hiddenAt, gone: words.gone, opacity: wordsMat.opacity, scale: wordsPlane.scale.x, css: wordsCss, canvas: [wordsCanvas.width, wordsCanvas.height], msg: msg.className } });
+const dirV = new THREE.Vector3(), target = new THREE.Vector3();
+let windClock = 0;
+function frame() {
+  const t = clock.getElapsedTime();
+  const dt = Math.min(0.05, t - lastT); lastT = t;
+  const yBefore = camera.position.y;
+  windClock += dt * P.windSpeed;
+  flyCreatures(t, dt);
+  paintWall(t);
+  leafMat.uniforms.uTime.value = windClock;
+  leafMat.uniforms.uWind.value = reduceMotion ? 0 : P.wind;
+  leafMat.uniforms.uDab.value.set(P.dabScale, P.dabStretch);
+  leafMat.uniforms.uDepth.value.set(P.depthFrom, P.depthTo, P.depthFade);
+  barkThin.uDepthB.value.set(P.depthFrom, P.depthTo, P.depthFade);
+  // the colour of the light: cool sky blue at 0, through a pale haze, to warm cream at 1; lightness on top
+  const cool = new THREE.Color('#8fb6ea'), warm = new THREE.Color('#f8e6b4');
+  const light = cool.clone().lerp(warm, P.lightWarmth).lerp(new THREE.Color('#ffffff'), P.lightBright);
+  leafMat.uniforms.uLight.value.copy(light);
+  barkThin.uSkyB.value.copy(light);
+  leafMat.uniforms.uTint.value = P.lightTint; barkThin.uTintB.value = P.lightTint;
+  if (!reduceMotion && P.grainFps > 0 && t - lastGrain >= 1 / P.grainFps) { lastGrain = t; drawGrain(); }
+
+  // the flight waits for the first frames to be on screen, so it is never missed
+  arrive(t);
+  if (!flight && framesDrawn >= 2) launch();
+  let roll = 0;
+  if (flight) {
+    // where the scroll says the camera should be; the wheel arrives in steps, so the
+    // camera eases toward it and the climb glides
+    // (a window of no height, as in a hidden tab, would make this divide by zero; that must never poison the camera)
+    const scrollU = Math.min(1, Math.max(0, scrollY / Math.max(1, (innerHeight * FLIGHT_VH()) / 100)));
+    if (!Number.isFinite(flight.smooth)) flight.smooth = 0;
+    flight.smooth += (scrollU - flight.smooth) * Math.min(1, 7 * dt);
+    if (Math.abs(scrollU - flight.smooth) < 0.0005) flight.smooth = scrollU;
+    const u = QS.has('u') ? Number(QS.get('u')) : flight.smooth;   // ?u=0.4 holds the flight at that point, for testing
+    const e = ease(u);
+    // lying still, the view drifts upward on its own, very slowly, so the page has a pulse
+    // and a direction before anyone scrolls; the scroll takes that motion over
+    flight.idle = Math.min(1, (flight.idle || 0) + dt / 14);
+    const idleRise = reduceMotion ? 0 : 3.2 * flight.idle * flight.idle * (3 - 2 * flight.idle) * (1 - u);
+    camera.position.y = flight.from + idleRise + (GROUND_Y + P.rise - flight.from) * e;
+    camera.position.x = P.camX; camera.position.z = P.camZ;
+    roll = reduceMotion ? 0 : u * u * P.spiral;        // slow spiral as it climbs
+    const baseFov = innerWidth > innerHeight ? P.fov : P.fovPortrait;
+    camera.fov = baseFov - P.tighten * Math.pow(u, 1.6); // tightening toward the sky
+    camera.updateProjectionMatrix();
+    // at the top of the trees, in the blue
+    if (u >= 0.995 && !landed) menu.classList.add('show');
+    landed = u >= 0.995;
+    const wash = washProgress(); // 0 at the top of the page, 1 after a screen-height of scroll
+    washNow = smoother(wash);
+    // one even brightening of the whole sky, eased in and out so it neither starts
+    // nor lands abruptly however the visitor scrolls
+    sky.material.uniforms.uLift.value = smoother(wash);
+    sky.material.uniforms.uTime.value = t;
+    inkFor(sstep(0.0, 0.45, wash)); // the words turn with the sky
+    scrollcue.classList.toggle('show', arrival.done && scrollY < 24);   // an invitation, until the first scroll
+    // the words in the sky fade out as the work scrolls up toward them
+    const gone = Math.min(1, Math.max(0, (scrollY - (innerHeight * (FLIGHT_VH() + REST_VH() * 0.35)) / 100) / Math.max(1, (innerHeight * REST_VH() * 0.65) / 100)));
+    words.gone = gone;
+    thread.classList.toggle('show', arrival.done && gone < 0.5);
+    thread.firstElementChild.style.transform = `scaleY(${u.toFixed(3)})`;
+    if (camera.position.y < SKY_AT && skyStart !== null) { skyStart = null; say(null); }   // scrolled back down under the trees
+    if (camera.position.y >= SKY_AT && skyStart === null) {
+      skyStart = t;
+      say('Mudra is a product designer who notices the ordinary.<span class="sub">Shipping deterministic AI at Kognitos. Enjoying the first days of fall.</span>');
+    }
+    // each puff fades out as it passes right through the lens, so a cloud reads
+    // as wisps streaming past rather than a white wall
+    // and they melt away as the sky brightens, so no grey smudges are left on the white
+    const cloudFade = 1 - sky.material.uniforms.uLift.value;
+    for (const { sp, base } of puffs) { sp.material.opacity = base * P.clouds * cloudFade * sstep(0.4, 4.5, sp.position.distanceTo(camera.position)); sp.visible = sp.material.opacity > 0.004; }
+    // the flat white layer only settles in over the last stretch, once the sky is
+    // already nearly white, so its arrival cannot be seen
+    flash.classList.add('on');
+    flash.style.opacity = smoother((wash - 0.55) / 0.45).toFixed(3);
+    // replay waits on the white, at the end of the wash
+  } else {
+    // at rest the slider sets how far up the trunks the viewer floats
+    const goalY = heightFor(heightPct);
+    camera.position.y += (goalY - camera.position.y) * (reduceMotion ? 1 : 0.07);
+  }
+  const flying = flight && flight.smooth > 0.001;
+  if (!flying && !reduceMotion) {
+    // lying still: a breath of drift
+    lookNow.x = Math.sin(t * 0.23) * 0.05 * P.drift;
+    lookNow.y = Math.cos(t * 0.19) * 0.04 * P.drift;
+  }
+
+  const idle = flying ? 0.35 : 1;
+  dirV.set(lookNow.x * 0.14 * idle, 1, lookNow.y * 0.14 * idle).normalize();
+  target.copy(camera.position).add(dirV);
+  camera.up.set(Math.sin(roll), 0, -Math.cos(roll));
+  camera.lookAt(target);
+  placeWords(t);
+  placePoem(t);
+  // entering 100%: the camera has just risen through the treetops
+  const topY = heightFor(1) - 0.5; // a touch early, since the slider eases in and never quite lands
+  if (yBefore < topY && camera.position.y >= topY) heroDue = true;
+  flyLeaves(t, dt, camera.position.y >= topY);
+
+  // once the page has washed fully to white the stage is completely covered, so it rests
+  if (!(landed && washNow >= 0.999)) {
+    if (QS.has('time')) {   // testing only: how long the drawing itself takes, GPU included
+      const t0 = performance.now(); drawStage(t); renderer.getContext().finish();
+      (window.__stageMs = window.__stageMs || []).push(performance.now() - t0);
+    } else if (QS.has('reps')) { for (let i = 0; i < Number(QS.get('reps')); i++) drawStage(t); }   // testing only: draw several times over, to find the headroom
+    else drawStage(t);
+  }
+  if (!BOOT.first) { renderer.getContext().finish(); BOOT.first = performance.now(); }
+  framesDrawn++;
+  requestAnimationFrame(frame);
+}
+BOOT.built = performance.now();
+frame();
+
+// ---- dials ---------------------------------------------------------------------
+// A tuning panel, only built when the address ends in #dials. Every row is a
+// slider you drag across; values persist in this browser until Reset. Nothing
+// here runs for ordinary visitors.
+function applyLook() {
+  // the grade, wash, leak and grain are read straight from P by the finishing pass every frame
+  twigs.material.opacity = P.twigDark;
+  barkThin.uThin.value = P.thinBranch;
+  document.querySelector('.track').style.height = `${100 + P.flightVh + P.restVh}vh`;
+}
+applyLook();
+if (location.hash.includes('dials')) {
+  try { Object.assign(P, JSON.parse(localStorage.getItem('fall-dials') || '{}')); } catch (e) { /* storage blocked: start from defaults */ }
+  const GROUPS = [
+    ['Grain', [
+      ['grainOpacity', 'opacity', 0, 0.8, 0.01],
+      ['grainFlicker', 'flicker', 0, 0.3, 0.01],
+      ['grainSize', 'speck size', 1, 5, 0.5, () => { sizeGrain(); drawGrain(); }],
+      ['grainContrast', 'contrast', 0, 255, 1, () => { bakeTiles(); drawGrain(); }],
+      ['grainFps', 'frames per second', 0, 60, 1],
+      ['grainBlend', 'blend', ['hard-light', 'overlay', 'soft-light', 'multiply', 'normal']],
+    ]],
+    ['Faded print', [
+      ['saturate', 'saturation', 0, 1.5, 0.01],
+      ['contrast', 'contrast', 0.5, 1.5, 0.01],
+      ['sepia', 'sepia', 0, 1, 0.01],
+      ['brightness', 'brightness', 0.6, 1.4, 0.01],
+      ['wash', 'amber wash', 0, 2, 0.01],
+      ['leak', 'light leak', 0, 1, 0.01],
+    ]],
+    ['Movement', [
+      ['wind', 'wind strength', 0, 4, 0.05],
+      ['windSpeed', 'wind speed', 0, 4, 0.05],
+      ['flight', 'climb, seconds', 2, 14, 0.1],
+      ['spiral', 'spiral', 0, 2, 0.01],
+      ['tighten', 'lens tighten', 0, 50, 1],
+      ['drift', 'idle drift', 0, 6, 0.1],
+      ['clouds', 'clouds', 0, 3, 0.05],
+    ]],
+    ['Camera', [
+      ['fov', 'lens width, landscape', 40, 130, 1, () => resize()],
+      ['fovPortrait', 'lens width, portrait', 40, 140, 1, () => resize()],
+      ['startPct', 'start height, % of trees', 0, 100, 1, () => { heightPct = P.startPct / 100; if (flight) flight.from = heightFor(heightPct); }],
+      ['rise', 'top of the climb', 60, 300, 5],
+      ['easePow', 'climb curve', 1, 4, 0.1],
+      ['camX', 'camera left / right', -8, 8, 0.1],
+      ['camZ', 'camera back / forward', -8, 8, 0.1],
+      ['flightVh', 'scroll to climb, vh', 60, 500, 10],
+      ['restVh', 'sky to read in, vh', 0, 200, 10],
+    ]],
+    ['Poem', [
+      ['poemPct', 'height, % of trees', 10, 100, 1],
+      ['poemSize', 'size', 14, 48, 1, paintPoem],
+    ]],
+    ['Depth', [
+      ['depthFade', 'opacity fade with height', 0, 1, 0.01],
+      ['depthFrom', 'fading begins, units away', 2, 40, 1],
+      ['depthTo', 'deepest fade, units away', 10, 90, 1],
+      ['lightWarmth', 'light: blue 0 to warm 1', 0, 1, 0.01],
+      ['lightBright', 'light: brightness', 0, 1, 0.01],
+      ['lightTint', 'light: tint on the fade', 0, 1, 0.01],
+    ]],
+    ['Canopy', [
+      ['dabScale', 'leaf size', 0.3, 2.5, 0.05],
+      ['dabStretch', 'leaf length', 0.4, 2.5, 0.05],
+      ['twigDark', 'twig darkness', 0, 1, 0.05],
+      ['thinBranch', 'hide branches thinner than', 0, 0.3, 0.005],
+    ]],
+    ['Trees', [
+      ['gather', 'trunks closer in, below', 0, 0.8, 0.01, placeTrees],
+      ['gatherFrom', 'closest at height', 0, 40, 0.5, placeTrees],
+      ['gatherTo', 'unchanged above height', 5, 45, 0.5, placeTrees],
+      ['nudgeTree', 'tree to nudge (number)', 0, trees.length - 1, 1, placeTrees],
+      ['nudgeShow', 'show chosen tree in red', 0, 1, 1, placeTrees],
+      ['nudgeOut', 'nudge it outward', -6, 12, 0.1, placeTrees],
+      ['nudgeSpread', 'its branches: in < 1 < out', 0.4, 1.6, 0.01, placeTrees],
+    ]],
+    ['Loose leaves', [
+      ['leafCount', 'how many', 0, 30, 1],
+      ['leafFall', 'fall speed', 0.2, 4, 0.05],
+      ['leafSway', 'sway', 0, 3, 0.05],
+      ['leafSize', 'size', 0.4, 3, 0.05],
+    ]],
+  ];
+  const css = document.createElement('style');
+  css.textContent = `
+    .dk { position: fixed; top: 14px; left: 14px; z-index: 60; width: 264px; max-height: calc(100vh - 28px); overflow: auto; overscroll-behavior: contain;
+      background: rgba(22, 22, 24, 0.9); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #f2f2f2; border-radius: 16px; padding: 8px;
+      font: 500 12px/1 'Inter', system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); cursor: default; user-select: none; -webkit-user-select: none; }
+    .dk * { box-sizing: border-box; }
+    .dk-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 10px; font-weight: 600; letter-spacing: 0.01em; }
+    .dk-head button { all: unset; cursor: pointer; opacity: 0.6; padding: 4px 6px; border-radius: 6px; }
+    .dk-head button:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+    .dk-group { margin-top: 4px; }
+    .dk-group > summary { list-style: none; cursor: pointer; padding: 9px 8px; border-radius: 9px; font-weight: 600; opacity: 0.85; display: flex; justify-content: space-between; }
+    .dk-group > summary::-webkit-details-marker { display: none; }
+    .dk-group > summary::after { content: '+'; opacity: 0.5; }
+    .dk-group[open] > summary::after { content: '−'; }
+    .dk-group > summary:hover { background: rgba(255, 255, 255, 0.06); }
+    .dk-row { position: relative; height: 34px; margin: 4px 0; border-radius: 9px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+    .dk-fill { position: absolute; inset: 0 auto 0 0; background: rgba(255, 255, 255, 0.13); pointer-events: none; }
+    .dk-row:hover .dk-fill { background: rgba(255, 255, 255, 0.19); }
+    .dk-label, .dk-val { position: absolute; top: 0; height: 34px; line-height: 34px; pointer-events: none; }
+    .dk-label { left: 11px; opacity: 0.78; }
+    .dk-val { right: 11px; font-variant-numeric: tabular-nums; }
+    .dk-row input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+    .dk-row select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font: inherit; }
+    .dk-row:focus-within { outline: 1px solid rgba(255, 255, 255, 0.5); }
+    .dk-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-top: 8px; }
+    .dk-actions button { all: unset; text-align: center; height: 34px; line-height: 34px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); cursor: pointer; font-weight: 600; }
+    .dk-actions button:hover { background: rgba(255, 255, 255, 0.2); }
+    .dk.min .dk-body { display: none; }`;
+  document.head.appendChild(css);
+
+  const panel = document.createElement('div');
+  panel.className = 'dk';
+  panel.innerHTML = '<div class="dk-head"><span>Dials</span><button type="button" data-min>hide</button></div><div class="dk-body"></div>';
+  const body = panel.querySelector('.dk-body');
+  const refreshers = [];
+  const save = () => { try { localStorage.setItem('fall-dials', JSON.stringify(P)); } catch (e) { /* ignore */ } };
+  const places = (step) => (String(step).split('.')[1] || '').length;
+  GROUPS.forEach(([title, rows], gi) => {
+    const group = document.createElement('details');
+    group.className = 'dk-group';
+    group.open = gi < 3;
+    group.innerHTML = `<summary>${title}</summary>`;
+    for (const [key, label, a, b, step, after] of rows) {
+      const row = document.createElement('div');
+      row.className = 'dk-row';
+      if (Array.isArray(a)) {
+        row.innerHTML = `<span class="dk-label">${label}</span><span class="dk-val"></span><select aria-label="${label}">${a.map((o) => `<option>${o}</option>`).join('')}</select>`;
+        const sel = row.querySelector('select'), val = row.querySelector('.dk-val');
+        const show = () => { sel.value = P[key]; val.textContent = P[key]; };
+        sel.addEventListener('change', () => { P[key] = sel.value; show(); applyLook(); save(); });
+        refreshers.push(show);
+      } else {
+        row.innerHTML = `<div class="dk-fill"></div><span class="dk-label">${label}</span><span class="dk-val"></span><input type="range" min="${a}" max="${b}" step="${step}" aria-label="${label}">`;
+        const input = row.querySelector('input'), val = row.querySelector('.dk-val'), fill = row.querySelector('.dk-fill');
+        const show = () => {
+          input.value = P[key];
+          val.textContent = Number(P[key]).toFixed(places(step));
+          fill.style.width = `${((P[key] - a) / (b - a)) * 100}%`;
+        };
+        input.addEventListener('input', () => { P[key] = Number(input.value); show(); applyLook(); if (after) after(); save(); });
+        // double-click a row to put it back to the shipped value
+        row.addEventListener('dblclick', () => { P[key] = DEFAULTS[key]; show(); applyLook(); if (after) after(); save(); });
+        refreshers.push(show);
+      }
+      group.appendChild(row);
+    }
+    body.appendChild(group);
+  });
+  const actions = document.createElement('div');
+  actions.className = 'dk-actions';
+  actions.innerHTML = '<button type="button" data-replay>replay</button><button type="button" data-copy>copy</button><button type="button" data-reset>reset</button>';
+  body.appendChild(actions);
+  const refreshAll = () => { refreshers.forEach((f) => f()); applyLook(); bakeTiles(); sizeGrain(); drawGrain(); placeTrees(); };
+  actions.querySelector('[data-replay]').addEventListener('click', () => land());
+  actions.querySelector('[data-copy]').addEventListener('click', async (e) => {
+    const text = JSON.stringify(P, null, 2);
+    try { await navigator.clipboard.writeText(text); e.target.textContent = 'copied'; }
+    catch (err) { console.log(text); e.target.textContent = 'in console'; }
+    setTimeout(() => { e.target.textContent = 'copy'; }, 1200);
+  });
+  actions.querySelector('[data-reset]').addEventListener('click', () => { Object.assign(P, DEFAULTS); try { localStorage.removeItem('fall-dials'); } catch (e) { /* ignore */ } refreshAll(); });
+  panel.querySelector('[data-min]').addEventListener('click', (e) => { panel.classList.toggle('min'); e.target.textContent = panel.classList.contains('min') ? 'show' : 'hide'; });
+  // the panel never starts music, scrolls the page, or reaches the scene
+  for (const ty of ['pointerdown', 'keydown', 'wheel']) panel.addEventListener(ty, (e) => e.stopPropagation());
+  document.body.appendChild(panel);
+  refreshAll();
+}
+</script>
+</body>
+</html>
