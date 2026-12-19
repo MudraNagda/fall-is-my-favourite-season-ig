@@ -2595,6 +2595,13 @@ const SEASON = (() => {
   const m = new Date().getMonth();
   return m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'autumn';
 })();
+// the last line of the intro, one for each season
+const SEASON_LINE = {
+  spring: 'Watching the wisteria grow.',
+  summer: 'Sipping sweet tea in the summer.',
+  autumn: 'Watching autumn leaves fall like pieces into place.',
+  winter: 'Enjoying the first fall of snow.',
+}[SEASON];
 const FALL_MANY = { autumn: 1, spring: 3, summer: 2, winter: 0 }[SEASON];   // how many at once, against the leaves
 
 // spring: a blossom, done like the leaves. A whole five-petal cherry or apple
@@ -3019,15 +3026,28 @@ function paintWords() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const c = wordsCanvas.getContext('2d');
   c.font = font;
-  // wrap each line to the measure, as the page would
-  const rows = [];
-  for (const line of lines) {
-    let row = '';
-    for (const word of line.split(' ')) {
+  // wrap each line to the measure. One that is too long breaks between its sentences
+  // first; a sentence that still wraps is balanced, so no word is left on a row alone
+  const rows = [], wide = (s) => c.measureText(s).width;
+  const wrap = (text, w) => {
+    const out = []; let row = '';
+    for (const word of text.split(' ')) {
       const trial = row ? `${row} ${word}` : word;
-      if (c.measureText(trial).width > maxW && row) { rows.push(row); row = word; } else row = trial;
+      if (wide(trial) > w && row) { out.push(row); row = word; } else row = trial;
     }
-    if (row) rows.push(row);
+    if (row) out.push(row);
+    return out;
+  };
+  for (const line of lines) {
+    for (const part of wide(line) <= maxW ? [line] : line.split(/(?<=[.!?]) /)) {
+      let best = wrap(part, maxW);
+      for (let w = maxW - 8; best.length > 1 && w > maxW * 0.4; w -= 8) {
+        const tighter = wrap(part, w);
+        if (tighter.length > best.length) break;
+        best = tighter;
+      }
+      rows.push(...best);
+    }
   }
   wordsLayout.rows = rows.map((r) => c.measureText(r).width); wordsLayout.lh = lh;
   wordsCss.w = Math.ceil(Math.max(1, ...rows.map((r) => c.measureText(r).width)) + 40);   // room for the soft shadow
@@ -3241,7 +3261,7 @@ function frame() {
     if (camera.position.y < SKY_AT && skyStart !== null) { skyStart = null; say(null); }   // scrolled back down under the trees
     if (camera.position.y >= SKY_AT && skyStart === null) {
       skyStart = t;
-      say('Mudra is a product designer who notices the ordinary.<span class="sub">Shipping deterministic AI at Kognitos. Enjoying the first days of fall.</span>');
+      say(`Mudra is a product designer who notices the ordinary.<span class="sub">Shipping deterministic AI at Kognitos. ${SEASON_LINE}</span>`);
     }
     // each puff fades out as it passes right through the lens, so a cloud reads
     // as wisps streaming past rather than a white wall
