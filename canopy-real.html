@@ -1898,6 +1898,21 @@ function spawnLeaf(t, hero, fromTop) {
     fold: 0.2 + Math.random() * 0.16,                                     // how cupped the blade is: a soft U
     born: t,
   });
+  const L = looseLeaves[looseLeaves.length - 1];
+  if (SEASON === 'spring') {
+    // lighter than a leaf: smaller, slower to sink, a quicker flutter, and it spins and flips
+    L.kind = 'petal'; L.sprite = blossomSprite();
+    L.size = L.sprite.flower ? 20 + Math.random() * 14 : 11 + Math.random() * 9;
+    L.sink = 20 + Math.random() * 18; L.swayHz = 2 + Math.random() * 1.6; L.swayAmp = 26 + Math.random() * 50;
+    L.spinRate = (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * 2.4);
+    L.turn = 0.7 + Math.random() * 0.6; L.turnHz = 1.4 + Math.random() * 1.6; L.fold = 0.12; L.rock = 0.3;
+  } else if (SEASON === 'summer') {
+    // a dandelion seed hangs under its parachute: it stays upright, sinks very slowly and drifts far
+    L.kind = 'seed'; L.sprite = seedSprite(); L.whole = true;
+    L.size = 34 + Math.random() * 22; L.sink = 6 + Math.random() * 8;
+    L.swayHz = 0.25 + Math.random() * 0.3; L.swayAmp = 30 + Math.random() * 40;
+    L.tilt = (Math.random() - 0.5) * 0.3; L.drift = 0; L.rock = 0.06; L.rockHz = 0.8;
+  }
 }
 // ---- the pile in the footer --------------------------------------------------
 // A raked-up mound of leaves, painted once onto a canvas inside the footer. The
@@ -2553,16 +2568,9 @@ if (foot) foot.addEventListener('click', () => { if (FOOT_MODE === 'jump' && jum
 const settled = [];        // leaves that have landed; they belong to the footer now and scroll with it
 const SETTLED_MAX = 90;    // beyond this the oldest fade away, so it never silts up
 
-// ---- leaves resting on the page ------------------------------------------------------
-// A falling leaf that meets the top edge of something on the page (the line above a
-// work row, or the top of a line of text, the intro words included) lands on it: it
-// settles flat with one soft bounce and a small shadow under it. One that lands half
-// over the end of an edge tips and slides off. A few deep at most, and past a count
-// the oldest fade, so the page never silts up. The mouse is a breeze: resting leaves
-// near it lift off away from it, tumble and drift down again, harder the faster it
-// moves, so an edge can be swept clean. A swipe does the same on a phone.
-const resting = [];
-const REST_MAX = 28;
+// ---- the breeze --------------------------------------------------------------------
+// The mouse is a breeze: whatever is falling near it is nudged along, harder the
+// faster it moves. A swipe does the same on a phone.
 const breeze = { x: -999, y: -999, vx: 0, vy: 0, speed: 0, at: 0 };
 function feelBreeze(x, y, stamp) {
   const dtm = Math.max(0.008, (stamp - breeze.at) / 1000);
@@ -2575,113 +2583,150 @@ function feelBreeze(x, y, stamp) {
 }
 addEventListener('pointermove', (e) => feelBreeze(e.clientX, e.clientY, e.timeStamp), { passive: true });
 addEventListener('touchmove', (e) => { const p = e.touches[0]; if (p) feelBreeze(p.clientX, p.clientY, e.timeStamp); }, { passive: true });
-// the edges a leaf can land on: the top edge of each section of the page (today the
-// work list, whose top line is the first row's rule; any section added later joins in)
-function pageEdges() {
-  const out = [], H = innerHeight;
-  document.querySelectorAll('.site > section').forEach((sec, i) => {
-    const first = sec.firstElementChild;
-    if (!first) return;
-    const r = first.getBoundingClientRect();
-    if (r.width < 4 || r.top < -40 || r.top > H + 40) return;
-    out.push({ key: 's' + i, x0: r.left, x1: r.right, y: r.top, page: true, take: 1 });
-  });
-  return out;
-}
-// lift a resting leaf back into the air as a falling one
-function relaunch(t, R, x, y, vx, vy, spinV) {
-  spawnLeaf(t, false, true);
-  const L = looseLeaves[looseLeaves.length - 1];
-  L.x = x; L.y = y; L.from = { x, y }; L.vx = vx; L.vy = vy; L.fallAt = t;
-  L.sprite = R.sprite; L.size = R.size / (P.leafSize || 1);
-  L.born = t - 1; L.drift *= 0.5; L.tilt = R.rollNow - L.drift;     // carries on from the angle it lay at, already fully shown
-  L.tumble = 0; L.tumbleV = spinV; L.noLandUntil = t + 0.3;
-}
-let restEdges = [];
-function tryLand(L, prevY, t, roll, size) {
-  if (L.noLandUntil && t < L.noLandUntil) return false;
-  const off = size * 0.1;
-  for (const E of restEdges) {
-    const ey = E.y - off;
-    if (!(prevY < ey && L.y >= ey)) continue;
-    if (L.x < E.x0 - size * 0.25 || L.x > E.x1 + size * 0.25) continue;
-    if (Math.random() > E.take) continue;                   // some slip past and land lower down
-    const stack = resting.filter((R) => R.key === E.key && !R.goneAt && Math.abs(R.x - L.x) < size * 0.5).length;
-    if (stack >= 3) continue;                               // a few deep at most
-    const over = L.x < E.x0 + size * 0.15 ? -1 : L.x > E.x1 - size * 0.15 ? 1 : 0;
-    resting.push({
-      key: E.key, page: E.page, x: L.x, y: E.y - stack * 2.6 + (E.page ? scrollY : 0),
-      sprite: L.sprite, size, roll0: roll, rollNow: roll,
-      squash: 0.32 + Math.random() * 0.16, at: t, over, goneAt: 0, shade: 0.05 + Math.random() * 0.12,
-    });
-    return true;
+const breezeFresh = () => performance.now() - breeze.at < 120;
+
+// ---- the season -----------------------------------------------------------------------
+// What falls past the page follows the visitor's date (northern hemisphere): snow in
+// winter, blossom in spring, dandelion seeds in summer, leaves in autumn. The trees
+// stay autumn all year. ?season=winter (or spring, summer, autumn) forces one.
+const SEASON = (() => {
+  const q = QS.get('season');
+  if (['winter', 'spring', 'summer', 'autumn'].includes(q)) return q;
+  const m = new Date().getMonth();
+  return m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'autumn';
+})();
+const FALL_MANY = { autumn: 1, spring: 3, summer: 2, winter: 0 }[SEASON];   // how many at once, against the leaves
+
+// spring: a blossom, done like the leaves. A whole five-petal cherry or apple
+// blossom (notched petals, pale pink to white, a deeper centre, stamens with
+// yellow tips), or a single loose petal.
+function blossomSprite() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.translate(64, 64);
+  const apple = Math.random() < 0.35;                       // apple: white, blushed at the edges; cherry: pale pink, pinker at the heart
+  const heart = apple ? [255, 250, 246] : [246, 180, 200], rim = apple ? [244, 196, 208] : [255, 236, 242];
+  const rgb = (a, k = 1) => `rgba(${a[0]}, ${a[1]}, ${a[2]}, ${k})`;
+  const petal = (len, wid) => {                             // a rounded petal, narrow at its base, a small notch at its tip
+    c.beginPath(); c.moveTo(0, 0);
+    c.bezierCurveTo(wid * 0.9, -len * 0.25, wid * 1.05, -len * 0.85, wid * 0.32, -len);
+    c.quadraticCurveTo(0, -len * 0.9, -wid * 0.32, -len);
+    c.bezierCurveTo(-wid * 1.05, -len * 0.85, -wid * 0.9, -len * 0.25, 0, 0);
+    c.closePath();
+    const g = c.createLinearGradient(0, 0, 0, -len);
+    g.addColorStop(0, rgb(heart)); g.addColorStop(1, rgb(rim)); c.fillStyle = g; c.fill();
+    c.strokeStyle = 'rgba(255, 255, 255, 0.35)'; c.lineWidth = 0.8;   // faint veins fanning out
+    for (const k of [-0.5, 0, 0.5]) { c.beginPath(); c.moveTo(0, -len * 0.08); c.quadraticCurveTo(k * wid * 0.4, -len * 0.5, k * wid * 0.7, -len * 0.92); c.stroke(); }
+  };
+  const flower = Math.random() < 0.6;
+  if (flower) {
+    const turn = Math.random() * Math.PI * 2, missing = Math.random() < 0.25 ? Math.floor(Math.random() * 5) : -1;
+    for (let i = 0; i < 5; i++) {
+      if (i === missing) continue;
+      c.save(); c.rotate(turn + (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.25);
+      petal(44 + Math.random() * 8, 26 + Math.random() * 5); c.restore();
+    }
+    const cg = c.createRadialGradient(0, 0, 0, 0, 0, 11);
+    cg.addColorStop(0, apple ? 'rgba(200, 170, 80, 0.9)' : 'rgba(190, 70, 100, 0.85)'); cg.addColorStop(1, 'rgba(190, 70, 100, 0)');
+    c.fillStyle = cg; c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fill();
+    for (let i = 0; i < 22; i++) {                          // stamens
+      const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 9;
+      c.strokeStyle = 'rgba(250, 240, 235, 0.9)'; c.lineWidth = 0.8;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * r, Math.sin(a) * r); c.stroke();
+      c.fillStyle = 'rgba(232, 190, 70, 0.95)'; c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r, 1.4, 0, Math.PI * 2); c.fill();
+    }
+  } else {
+    c.translate(0, 44); petal(88, 50);
   }
-  return false;
+  const dk = document.createElement('canvas'); dk.width = dk.height = 128;
+  const d = dk.getContext('2d'); d.drawImage(cv, 0, 0);
+  d.globalCompositeOperation = 'source-atop'; d.fillStyle = 'rgba(120, 60, 90, 0.35)'; d.fillRect(0, 0, 128, 128);
+  return { base: cv, dark: dk, flower };
 }
-function restLeaves(t) {
-  restEdges = pageEdges();
-  const live = new Set(restEdges.map((E) => E.key));
-  while (resting.filter((R) => !R.goneAt).length > REST_MAX) resting.find((R) => !R.goneAt).goneAt = t;
-  if (performance.now() - breeze.at > 120) breeze.speed *= 0.8;    // a still mouse is no breeze
-  const fresh = performance.now() - breeze.at < 120;
-  for (let i = resting.length - 1; i >= 0; i--) {
-    const R = resting[i];
-    const x = R.x, y = R.y - (R.page ? scrollY : 0);
-    const age = t - R.at;
-    // its edge gone from the page (the words faded, say): it simply falls
-    if (!R.goneAt && !live.has(R.key) && (!R.page || (y > -40 && y < innerHeight + 40))) {
-      relaunch(t, R, x, y - 4, (Math.random() - 0.5) * 40, 10, (Math.random() - 0.5) * 2);
-      resting.splice(i, 1); continue;
-    }
-    // over the end of its edge: it tips and slides off
-    if (R.over && age > 0.65) {
-      relaunch(t, R, x + R.over * (6 + Math.pow(age - 0.25, 2) * 60), y - 2, R.over * 50, 30, 0);
-      resting.splice(i, 1); continue;
-    }
-    // the breeze
-    const d = Math.hypot(x - breeze.x, y - 3 - breeze.y);
-    const reach = 44 + Math.min(110, breeze.speed * 0.06);
-    if (!R.goneAt && fresh && d < reach && (breeze.speed > 40 || d < 22) && age > 0.3) {
-      const strength = 150 + Math.min(700, breeze.speed * 0.7);
-      let dx = x - breeze.x, dy = y - breeze.y;
-      const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
-      // a quick sweep carries leaves along with it, a slow nudge pushes them straight away
-      const m = Math.min(0.6, breeze.speed / 1200);
-      if (breeze.speed > 80) { dx = dx * (1 - m) + (breeze.vx / breeze.speed) * m; dy = dy * (1 - m) + (breeze.vy / breeze.speed) * m; const ml = Math.hypot(dx, dy) || 1; dx /= ml; dy /= ml; }
-      const vx = dx * strength + breeze.vx * 0.25;
-      const vy = Math.min(-90, dy * strength * 0.6 - 150 - breeze.speed * 0.12);
-      relaunch(t, R, x, y - 4, vx, vy, (dx >= 0 ? 1 : -1) * (2.5 + strength / 160));
-      resting.splice(i, 1); continue;
-    }
-    const out = R.goneAt ? 1 - (t - R.goneAt) / 2 : 1;
-    if (out <= 0) { resting.splice(i, 1); continue; }
-    if (y < -60 || y > innerHeight + 60) continue;
-    // Settling. It keeps the way it was facing: it does not turn. It touches down on
-    // one edge and tips over onto its face, quickly, as a leaf does: seen from the
-    // front that is a squash about the point where it touched, which overshoots a
-    // touch and rocks once before it lies still. An overhanging one slides to the drop.
-    const fallFlat = 1 - Math.pow(1 - Math.min(1, age / 0.22), 2);
-    const rock = age > 0.22 ? Math.sin((age - 0.22) * 18) * Math.exp(-(age - 0.22) * 9) * 0.06 : 0;
-    const squash = Math.max(0.12, 1 + (R.squash - 1) * fallFlat + rock);
-    const slide = R.over ? R.over * Math.pow(Math.max(0, age - 0.25), 2) * 60 : 0;
-    R.rollNow = R.roll0;
-    layLeaf(lctx, R.sprite, x + slide, y - R.size * squash * 0.32, R.size, R.roll0, squash, R.shade, out);
+// summer: a dandelion seed. A small ribbed seed at the bottom, a long fine beak, and
+// at the top a parachute of fine white hairs spreading like an umbrella.
+function seedSprite() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.translate(64, 64);
+  c.lineCap = 'round';
+  const top = -14;
+  c.strokeStyle = 'rgba(235, 228, 210, 0.9)'; c.lineWidth = 1;          // the beak
+  c.beginPath(); c.moveTo(0, top); c.lineTo(0.5, 40); c.stroke();
+  c.fillStyle = 'rgba(120, 90, 50, 0.95)';                                // the seed
+  c.beginPath(); c.ellipse(0.6, 47, 2, 8, 0, 0, Math.PI * 2); c.fill();
+  const n = 34 + Math.floor(Math.random() * 10);
+  for (let i = 0; i < n; i++) {                                           // the parachute
+    const a = -Math.PI + 0.25 + (i / (n - 1)) * (Math.PI - 0.5) + (Math.random() - 0.5) * 0.08;
+    const L = 40 + Math.random() * 10;
+    const ex = Math.cos(a) * L, ey = top + Math.sin(a) * L * 0.62;
+    c.strokeStyle = `rgba(255, 255, 255, ${0.45 + Math.random() * 0.35})`; c.lineWidth = 0.7;
+    c.beginPath(); c.moveTo(0, top); c.quadraticCurveTo(ex * 0.5, top + (ey - top) * 0.8 - 4, ex, ey); c.stroke();
+    c.lineWidth = 0.4;                                                    // the finer hairs off each one
+    for (let k = 0; k < 3; k++) { const fx = ex * (0.7 + k * 0.1), fy = top + (ey - top) * (0.7 + k * 0.1); c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + Math.cos(a + 0.6) * 4, fy + Math.sin(a + 0.6) * 3); c.stroke(); }
   }
+  const glow = c.createRadialGradient(0, top - 6, 0, 0, top - 6, 30);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0.18)'); glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  c.fillStyle = glow; c.beginPath(); c.arc(0, top - 6, 30, 0, Math.PI * 2); c.fill();
+  return { base: cv, dark: cv };
 }
+
+// winter: snow, drawn straight onto the overlay. Many flakes in depth: tiny sharp
+// ones far back, falling slowly; a few large soft ones close to the lens, out of
+// focus and falling faster. Each sways on its own, and a slow wind moves them all
+// together, with a gust now and then. White, a touch blue.
+const flakes = [];
+const flakeSprites = [0.2, 0.45, 0.8].map((soft) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255, 255, 255, 1)'); g.addColorStop(Math.max(0.05, 0.55 - soft * 0.5), 'rgba(246, 250, 255, 0.95)');
+  g.addColorStop(Math.min(0.95, 0.7 + soft * 0.1), `rgba(236, 244, 255, ${0.5 - soft * 0.25})`); g.addColorStop(1, 'rgba(236, 244, 255, 0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  return cv;
+});
+let flakeClock = 0;
+function flyFlakes(t, dt, aboveTrees) {
+  const want = aboveTrees ? Math.round(Math.min(280, Math.max(70, (innerWidth * innerHeight) / 6500))) : 0;
+  const make = (y) => {
+    const z = Math.pow(Math.random(), 2.2);               // most are far
+    flakes.push({ x: Math.random() * (innerWidth + 200) - 100, y, z, r: 0.9 + z * z * 11, vy: 22 + z * 90, sway: 6 + z * 30, hz: 0.4 + Math.random() * 0.7, ph: Math.random() * 7, push: 0,
+      a: z > 0.7 ? 0.55 : 0.9 - z * 0.3, sp: flakeSprites[z < 0.35 ? 0 : z < 0.7 ? 1 : 2] });
+  };
+  if (!flakes.length && want) for (let i = 0; i < want * 0.5; i++) make(Math.random() * innerHeight);   // already snowing when it begins
+  flakeClock += dt;
+  while (flakes.length < want && flakeClock > 0.02) { flakeClock -= 0.02; make(-12 - Math.random() * 40); }
+  if (flakeClock > 0.02) flakeClock = 0.02;
+  const wind = 14 * Math.sin(t * 0.11) + 26 * Math.pow(Math.max(0, Math.sin(t * 0.047 + 1)), 3);
+  const gust = breezeFresh() && breeze.speed > 40;
+  for (let i = flakes.length - 1; i >= 0; i--) {
+    const F = flakes[i];
+    if (gust) {
+      const d = Math.hypot(F.x - breeze.x, F.y - breeze.y);
+      if (d < 120) F.push += breeze.vx * (1 - d / 120) * 0.06 * (0.5 + F.z);
+    }
+    F.push *= Math.exp(-dt * 1.4);
+    F.x += (wind * (0.4 + F.z) + Math.sin(t * F.hz + F.ph) * F.sway * F.hz + F.push) * dt;
+    F.y += F.vy * dt;
+    if (F.y > innerHeight + 20 || F.x < -140 || F.x > innerWidth + 140) { flakes.splice(i, 1); continue; }
+    lctx.globalAlpha = F.a;
+    lctx.drawImage(F.sp, F.x - F.r, F.y - F.r, F.r * 2, F.r * 2);
+  }
+  lctx.globalAlpha = 1;
+}
+
 function flyLeaves(t, dt, aboveTrees) {
   // a handful in the air at any time for as long as the camera is above the
   // treetops. The first few are pushed in from the edges; after that they come
   // down from the top, all the way to the footer.
   if (!aboveTrees) leavesMade = 0; // back under the canopy: the next visit starts fresh
-  if (heroDue) { heroDue = false; if (leavesMade < P.leafCount) { spawnLeaf(t, true); leavesMade++; nextLeafAt = t + 0.9; } }
-  else if (aboveTrees && t > nextLeafAt && looseLeaves.length < P.leafCount) {
+  if (heroDue) { heroDue = false; if (FALL_MANY && leavesMade < P.leafCount) { spawnLeaf(t, true); leavesMade++; nextLeafAt = t + 0.9; } }
+  else if (FALL_MANY && aboveTrees && t > nextLeafAt && looseLeaves.length < P.leafCount * FALL_MANY) {
     const later = leavesMade >= P.leafCount;
     spawnLeaf(t, false, later);
     leavesMade++;
-    nextLeafAt = t + (later ? 1.4 + Math.random() * 3 : 0.8 + Math.random() * 1.6);
+    nextLeafAt = t + (later ? 1.4 + Math.random() * 3 : 0.8 + Math.random() * 1.6) / FALL_MANY;
   }
   lctx.clearRect(0, 0, innerWidth, innerHeight);
-  restLeaves(t);
+  if (SEASON === 'winter') flyFlakes(t, dt, aboveTrees);
   // where the footer's ground is on screen right now (no footer: the leaves just fall off the bottom)
   const fr = foot ? foot.getBoundingClientRect() : null;
   const groundY = fr ? fr.bottom - GROUND_PAD : Infinity;
@@ -2715,12 +2760,13 @@ function flyLeaves(t, dt, aboveTrees) {
       // side to side, with a slower second wander so no two zigzags match
       wantX = (Math.sin(f * L.swayHz + L.spin) + Math.sin(f * L.swayHz * L.sway2Hz + L.spin * 2) * L.sway2) * L.swayAmp * P.leafSway;
       wantY = Math.min(L.sink, 8 + f * 5) * P.leafFall;    // and slowly down
+      if (L.kind === 'seed') wantY += Math.sin(f * 0.23 + L.spin) * 11;   // a seed rides the air: it sometimes lifts again
       ease = L.settle;
     }
     L.vx += (wantX - L.vx) * ease;
     L.vy += (wantY - L.vy) * ease;
     // a moving mouse nudges the ones still in the air too
-    if (performance.now() - breeze.at < 120 && breeze.speed > 60) {
+    if (breezeFresh() && breeze.speed > 60) {
       const bd = Math.hypot(L.x - breeze.x, L.y - breeze.y);
       if (bd < 90) { const f = (1 - bd / 90) * Math.min(1, breeze.speed / 900); L.vx += breeze.vx * f * 0.12; L.vy += breeze.vy * f * 0.12 - 30 * f; L.tumbleV = (L.tumbleV || 0) + (breeze.vx > 0 ? 1 : -1) * f * 0.6; }
     }
@@ -2733,10 +2779,8 @@ function flyLeaves(t, dt, aboveTrees) {
     const age = t - L.born;
     const sinking = L.fallAt === null ? 0 : Math.min(1, (t - L.fallAt) / 1.5);
     const lean = (Math.atan2(L.vx, 140) * 0.9 + Math.sin(t * L.rockHz + L.spin) * L.rock) * sinking;
-    const roll = L.tilt + L.drift * age + lean + (L.tumble || 0);
+    const roll = L.tilt + L.drift * age + lean + (L.tumble || 0) + (L.spinRate || 0) * age;
     const size = L.size * P.leafSize;
-    // meeting the top edge of something on the page: it lands there
-    if (L.fallAt !== null && L.vy > 0 && tryLand(L, prevY, t, roll, size)) { looseLeaves.splice(i, 1); continue; }
     // touching down: on the face of the pile if it is over it, else on the ground
     if (fr && L.fallAt !== null && L.vy > 0) {
       const h = pileH(L.x - fr.left, fr.width);
@@ -2748,7 +2792,7 @@ function flyLeaves(t, dt, aboveTrees) {
         continue;
       }
     }
-    if (L.y > innerHeight + 70 || L.x < -120 || L.x > innerWidth + 120) { looseLeaves.splice(i, 1); continue; }
+    if (L.y > innerHeight + 70 || L.y < -260 || L.x < -120 || L.x > innerWidth + 120) { looseLeaves.splice(i, 1); continue; }
     // The blade is cupped along its spine. Each half is drawn on its own: as the
     // leaf rolls slowly about the spine one half turns toward us and widens while
     // the other turns away, narrows and falls into shade.
@@ -2762,7 +2806,8 @@ function flyLeaves(t, dt, aboveTrees) {
     c3.rotate(roll);
     const fade = Math.min(1, (t - L.born) * 2);
     const halves = [[0, -halfD * kl, halfD * kl + 0.6, kl], [64, 0, halfD * kr, kr]]; // [source x, dest x, dest width, facing]
-    for (const [sx, dx, dw, k] of halves) {
+    if (L.whole) { c3.globalAlpha = 1; c3.drawImage(L.sprite.base, -halfD, -halfD, D, D); }
+    else for (const [sx, dx, dw, k] of halves) {
       c3.globalAlpha = 1;
       c3.drawImage(L.sprite.base, sx, 0, 64, 128, dx, -halfD, dw, D);
       c3.globalAlpha = Math.min(0.5, (1 - k) * 4);
