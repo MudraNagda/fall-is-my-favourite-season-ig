@@ -12,9 +12,13 @@
 <meta property="og:type" content="website">
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="modulepreload" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.170.0/three.module.min.js">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap">
+<link rel="preload" href="fonts/Allo-Display-620.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Allo-Text.woff2" as="font" type="font/woff2" crossorigin>
 <style>
+  /* Allo by Josh Puckett (SIL Open Font License, fonts/Allo-OFL.txt), cut down to the
+     letters and weights used here, at roundness 40 */
+  @font-face { font-family: 'Allo Display'; src: url('fonts/Allo-Display-620.woff2') format('woff2'); font-weight: 620; font-display: swap; }
+  @font-face { font-family: 'Allo'; src: url('fonts/Allo-Text.woff2') format('woff2'); font-weight: 400 620; font-display: swap; }
   /* One committed visual world: an autumn beech wood seen from the ground.
      No light/dark split; every colour is painted explicitly. */
   :root {
@@ -33,7 +37,7 @@
     background: var(--sky);
     color: var(--paper);
     overflow-x: hidden;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: 'Allo', system-ui, -apple-system, sans-serif;
     -webkit-user-select: none;
     user-select: none;
   }
@@ -113,7 +117,7 @@
     padding: 0 max(24px, calc(50% - 330px)); /* keeps the longer line to a readable measure */
     text-wrap: balance;
     pointer-events: none;
-    font: 400 16px/1.55 'Inter', system-ui, -apple-system, sans-serif;
+    font: 400 16px/1.55 'Allo', system-ui, -apple-system, sans-serif;
     letter-spacing: 0.005em;
     color: var(--ui);
     text-align: center;
@@ -142,15 +146,15 @@
   /* work: a short, plain list on the sky; the leaves keep falling over it */
   /* the sky behind now has real white clouds: a soft blue shadow keeps white text readable over them */
   .work { text-shadow: 0 1px 14px rgba(15, 45, 95, 0.55), 0 0 2px rgba(15, 45, 95, 0.3); }
-  .work { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 2vh max(24px, 6vw) 22vh; }
-  .work h2, .work h3 { margin: 0; font: 500 11px/1.4 'Inter', system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
+  .work { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 2vh max(24px, 6vw) 10vh; }
+  .work h2, .work h3 { margin: 0; font: 500 11px/1.4 'Allo', system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
   .work ol { list-style: none; margin: 0; padding: 0; }
-  .work li { display: grid; grid-template-columns: 9.5em 1fr; gap: 6px 32px; padding: 26px 0; border-top: 0.5px solid rgba(255, 255, 255, 0.16); }
+  .work li { display: grid; grid-template-columns: 10.5em 1fr; gap: 6px 32px; padding: 26px 0; align-items: baseline; border-top: 0.5px solid rgba(255, 255, 255, 0.16); }
   .work li:last-child { border-bottom: 0.5px solid rgba(255, 255, 255, 0.16); }
-  .work a { color: inherit; text-decoration: none; font: 500 13px/1.6 'Inter', system-ui, sans-serif; }
+  .work a { color: #fff; text-decoration: none; font: 620 17px/1.45 'Allo', system-ui, sans-serif; }
   .work a:hover, .work a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
-  .work li a::after { content: '\2197'; margin-left: 5px; font-size: 11px; opacity: 0.55; }
-  .work p { margin: 0; font: 400 13px/1.6 'Inter', system-ui, sans-serif; opacity: 0.8; }
+  .work li a::after { content: '\2197'; margin-left: 6px; font: 500 12px/1 'Allo', system-ui, sans-serif; opacity: 0.6; }
+  .work p { margin: 0; color: #fff; font: 450 16px/1.5 'Allo', system-ui, sans-serif; text-wrap: pretty; }
   /* the site's few links: a quiet row at the top right, there once the flight has landed */
   .menu {
     position: fixed;
@@ -160,7 +164,7 @@
     display: flex;
     gap: 26px;
     padding: 22px 28px;
-    font: 500 12px/1 'Inter', system-ui, sans-serif;
+    font: 500 12px/1 'Allo', system-ui, sans-serif;
     color: var(--ui);
     opacity: 0;
     pointer-events: none;
@@ -169,11 +173,15 @@
   .menu a { color: inherit; text-decoration: none; }
   .menu a:hover, .menu a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
   .menu.show { opacity: 1; pointer-events: auto; }
-  .creed { margin: 56px 0 0; font: 400 13px/1.6 'Inter', system-ui, sans-serif; opacity: 0.85; }
-  .creed em { font-style: italic; }
-  .creed span { display: block; margin-top: 8px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.6; }
+  @media (max-width: 560px) { .menu { top: 30px; right: auto; left: 0; gap: 20px; } }   /* a phone has no room beside the name: the links go under it */
+  /* the end of the page: open sky, and a few words at the bottom of it */
+  .end { box-sizing: border-box; min-height: 100vh; min-height: 100svh; display: flex; align-items: flex-end; justify-content: center; padding: 0 24px max(64px, 11vh); text-align: center; color: #fff; text-shadow: 0 1px 14px rgba(15, 45, 95, 0.45); }
+  .creed { margin: 0; }
+  .creed p { margin: 0; font: 620 clamp(19px, 2vw, 26px)/1.4 'Allo', system-ui, sans-serif; }
+  .creed p span { display: inline-block; }   /* a line only ever breaks between sentences */
+  .creed figcaption { margin-top: 16px; font: 450 14px/1.4 'Allo', system-ui, sans-serif; }
   /* the name, top left from the first frame, and a hairline at the right edge that fills as you climb */
-  .home { position: fixed; top: 0; left: 0; z-index: 8; padding: 22px 28px; font: 500 12px/1 'Inter', system-ui, sans-serif; color: var(--ui); text-decoration: none; }
+  .home { position: fixed; top: 0; left: 0; z-index: 8; padding: 22px 28px; font: 500 12px/1 'Allo', system-ui, sans-serif; color: var(--ui); text-decoration: none; }
   .thread { position: fixed; right: 30px; top: 50%; width: 1px; height: 120px; margin-top: -60px; background: rgba(255, 255, 255, 0.2); opacity: 0; transition: opacity 0.8s ease; pointer-events: none; }
   .thread i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.85); transform-origin: top; transform: scaleY(0); }
   .thread.show { opacity: 1; }
@@ -237,7 +245,7 @@
     padding: 18px 24px;
     border: 0;
     background: none;
-    font: 500 12px/1 'Inter', system-ui, -apple-system, sans-serif;
+    font: 500 12px/1 'Allo', system-ui, -apple-system, sans-serif;
     letter-spacing: 0.01em;
     color: var(--ui);
     cursor: pointer;
@@ -258,7 +266,7 @@
     gap: 8px;
     height: 150px;
     color: var(--ui);
-    font: 500 10px/1 'Inter', system-ui, -apple-system, sans-serif;
+    font: 500 10px/1 'Allo', system-ui, -apple-system, sans-serif;
     font-variant-numeric: tabular-nums;
   }
   .zoom ol {
@@ -338,10 +346,14 @@
       <li><a href="https://www.vunetsystems.com" target="_blank" rel="noopener">Vunet Systems</a><p>Designed an explainable AI interface, data dashboards and a mobile app for enterprise finance.</p></li>
       <li><a href="https://www.medtronic.com" target="_blank" rel="noopener">Medtronic</a><p>Design for medical devices.</p></li>
     </ol>
-    <p class="creed"><em>Instructions for living a life:<br>Pay attention. Be astonished. Tell about it.</em><span>Mary Oliver</span></p>
   </section>
-  <!-- the end of the page: the sky turns out to be a wall, still being painted -->
-  <!-- hidden for now; remove the "hidden" attribute to bring the painter back -->
+  <footer class="end">
+    <figure class="creed">
+      <blockquote style="margin: 0"><p>Instructions for living a life:<br><span>Pay attention.</span> <span>Be astonished.</span> <span>Tell about it.</span></p></blockquote>
+      <figcaption>Mary Oliver</figcaption>
+    </figure>
+  </footer>
+  <!-- a painter at work on the wall of sky: hidden for now; remove the "hidden" attribute to bring it back -->
   <footer class="paint" id="paint" hidden><canvas id="wall" aria-hidden="true"></canvas></footer>
 </main>
 
@@ -370,8 +382,8 @@ const DEFAULTS = {
   // movement
   wind: 1.3, windSpeed: 1.1, flight: (reduceMotion ? 4.6 : 6.4) / 1.2, spiral: 0.97, tighten: 22, drift: 0, clouds: 1.5,
   fov: 96, fovPortrait: 108, startPct: 26, rise: 140, camX: 0, camZ: -0.9, flightVh: 150, restVh: 10, easePow: 2.4,
-  dabScale: 1, dabStretch: 1.25, twigDark: 0, thinBranch: 0.085,
-  poemPct: 46, poemSize: 14,
+  dabScale: 1.35, dabStretch: 1.25, twigDark: 0, thinBranch: 0.085,
+  poemPct: 46,
   depthFrom: 10, depthTo: 30, depthFade: 0.9, lightWarmth: 0.3, lightBright: 0.35, lightTint: 0.15,
   gather: 0.09, gatherFrom: 0, gatherTo: 5, nudgeTree: 0, nudgeOut: 0, nudgeSpread: 1, nudgeShow: 0,
   // loose leaves
@@ -545,7 +557,9 @@ const sky = new THREE.Mesh(
           vec4 c = texture2D(uClouds, p / uTile);
           float cover = c.a * (1.0 - 0.9 * smoothstep(0.93, 0.985, dir.y)) * smoothstep(0.03, 0.3, dir.y);   // the patch straight overhead stays mostly clear
           // white words need blue behind them
-          float behind = 1.0 - smoothstep(1.05, 2.3, length((gl_FragCoord.xy / uRes - 0.5) / uBox));
+          vec2 q = abs(gl_FragCoord.xy / uRes - 0.5) / uBox;
+          float ragged = 0.22 * sin(p.x * 5.0 + 1.3) * sin(p.y * 6.0) + 0.14 * sin(p.x * 11.0 - p.y * 9.0);   // an uneven edge, as clouds part
+          float behind = 1.0 - smoothstep(1.0, 1.65, pow(pow(q.x, 3.0) + pow(q.y, 3.0), 0.3333) + ragged);
           cover *= (1.0 - 0.98 * behind * uClear) * (1.0 - 0.9 * uThin);
           vec3 cc = c.rgb * 1.25 + vec3(1.0, 0.92, 0.75) * pow(d, 10.0) * (1.0 - c.a) * 1.6;   // a silver edge near the sun
           col = mix(col, cc, cover);
@@ -1170,6 +1184,7 @@ const leafMat = new THREE.ShaderMaterial({
     uMap: { value: dabAtlas() },
     uTime: { value: 0 },
     uDens: { value: 0 },
+    uRide: { value: 0 },
     uWind: { value: reduceMotion ? 0 : 1 },
     uDab: { value: new THREE.Vector2(1, 1) },
     uDepth: { value: new THREE.Vector3(10, 30, 0.9) },   // depth fade: begins, deepest, strength
@@ -1182,7 +1197,7 @@ const leafMat = new THREE.ShaderMaterial({
   vertexShader: `
     attribute vec3 iPos; attribute vec4 iQuat; attribute float iScale;
     attribute vec3 iColA; attribute vec3 iColB; attribute vec4 iMisc; attribute float iInner, iSun;
-    uniform float uTime, uWind, uDens; uniform vec2 uFogRange, uDab; uniform vec3 uSun;
+    uniform float uTime, uWind, uDens, uRide; uniform vec2 uFogRange, uDab; uniform vec3 uSun;
     varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist, vGlow, vRow;
     vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
     void main() {
@@ -1199,7 +1214,7 @@ const leafMat = new THREE.ShaderMaterial({
       vec3 p = position * vec3(1.0, uDab.y, 1.0) * iScale * uDab.x;
       float c = cos(f), s = sin(f);
       p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
-      vec3 world = iPos + qrot(iQuat, p);
+      vec3 world = iPos + qrot(iQuat, p) + vec3(0.0, uRide, 0.0);
       // the whole crown breathes in the wind, more so higher up
       float sway = 0.08 + 0.16 * clamp(world.y / 30.0, 0.0, 1.0);
       float gust = 0.7 + 0.3 * sin(uTime * 0.21 + world.x * 0.05);
@@ -3026,40 +3041,57 @@ wordsPlane.position.set(0, 0, -WORDS_D);
 wordsPlane.frustumCulled = false;
 camera.add(wordsPlane);
 const wordsCss = { w: 1, h: 1 };
-const wordsLayout = { rows: [], lh: 0, sc: 1 };   // where each line of the intro sits, for leaves to land on
 
-function paintWords() {
-  const lines = words.html.replace(/<span class="sub">/g, '\n').replace(/<\/span>|<br>/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
-  const maxW = Math.min(Math.max(1, innerWidth) - 48, 660), font = "400 16px 'Inter', system-ui, -apple-system, sans-serif", lh = 16 * 1.55;
-  const dpr = Math.min(devicePixelRatio || 1, 2);
-  const c = wordsCanvas.getContext('2d');
-  c.font = font;
-  // wrap each line to the measure. One that is too long breaks between its sentences
-  // first; a sentence that still wraps is balanced, so no word is left on a row alone
-  const rows = [], wide = (s) => c.measureText(s).width;
+// ---- giant words ------------------------------------------------------------------
+// The greeting and the intro are set in Allo at weight 620, solid white, inside a box
+// of 60% of the page (wider on a phone), at half the size that would fill it.
+const GIANT = (px) => `620 ${px}px 'Allo Display', 'Allo', system-ui, -apple-system, sans-serif`;
+const GIANT_LH = 1.14, GIANT_TRACK = -0.018, GIANT_SCALE = 0.5;
+const giantBox = () => (innerWidth < 720 ? [innerWidth * 0.88, innerHeight * 0.6] : [innerWidth * 0.6, innerHeight * 0.6]);
+function fitGiant(c, lines) {
+  const [bw, bh] = giantBox();
+  // measured once at 100px; everything scales from there
+  c.font = GIANT(100); if ('letterSpacing' in c) c.letterSpacing = `${100 * GIANT_TRACK}px`;
+  const wide = (s) => c.measureText(s).width / 100;
   const wrap = (text, w) => {
     const out = []; let row = '';
-    for (const word of text.split(' ')) {
-      const trial = row ? `${row} ${word}` : word;
-      if (wide(trial) > w && row) { out.push(row); row = word; } else row = trial;
-    }
+    for (const word of text.split(' ')) { const trial = row ? `${row} ${word}` : word; if (wide(trial) > w && row) { out.push(row); row = word; } else row = trial; }
     if (row) out.push(row);
     return out;
   };
-  for (const line of lines) {
-    for (const part of wide(line) <= maxW ? [line] : line.split(/(?<=[.!?]) /)) {
-      let best = wrap(part, maxW);
-      for (let w = maxW - 8; best.length > 1 && w > maxW * 0.4; w -= 8) {
-        const tighter = wrap(part, w);
-        if (tighter.length > best.length) break;
-        best = tighter;
-      }
-      rows.push(...best);
-    }
+  for (let px = 260; px >= 18; px -= 1) {
+    const w = bw / px;
+    let rows = [];
+    for (const l of lines) rows.push(...wrap(l, w));
+    if (rows.length * px * GIANT_LH > bh || rows.some((r) => wide(r) > w)) continue;
+    // that is the size that would fill the box; the words are set at half of it, still
+    // no wider than the box, broken between sentences first and evened out, so no row
+    // is left with a stray word
+    const size = Math.max(innerWidth < 720 ? 22 : 24, px * GIANT_SCALE), m = bw / size;
+    rows = lines.flatMap((l) => (wide(l) <= m ? [l] : l.split(/(?<=[.!?]) /))).flatMap((l) => {
+      let best = wrap(l, m);
+      for (let k = m * 0.98; best.length > 1 && k > m * 0.5; k *= 0.98) { const tighter = wrap(l, k); if (tighter.length > best.length) break; best = tighter; }
+      return best;
+    });
+    const ws = rows.map((r) => wide(r) * size);
+    return { px: size, rows, ws, w: Math.max(...ws), lh: size * GIANT_LH };
   }
-  wordsLayout.rows = rows.map((r) => c.measureText(r).width); wordsLayout.lh = lh;
-  wordsCss.w = Math.ceil(Math.max(1, ...rows.map((r) => c.measureText(r).width)) + 40);   // room for the soft shadow
-  wordsCss.h = Math.ceil(rows.length * lh + 40);
+  return { px: 18, rows: lines, ws: lines.map(() => bw), w: bw, lh: 18 * GIANT_LH };
+}
+function drawGiant(c, fit, w, h) {
+  c.font = GIANT(fit.px); if ('letterSpacing' in c) c.letterSpacing = `${fit.px * GIANT_TRACK}px`;
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#ffffff';
+  const top = (h - fit.rows.length * fit.lh) / 2;
+  fit.rows.forEach((r, i) => c.fillText(r, w / 2, top + fit.lh * (i + 0.5)));
+}
+
+function paintWords() {
+  const lines = words.html.replace(/<span class="sub">/g, '\n').replace(/<\/span>|<br>/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const c = wordsCanvas.getContext('2d');
+  const fit = fitGiant(c, [lines.join(' ')]);
+  wordsCss.w = Math.ceil(fit.w + 60);   // room for the soft shadow
+  wordsCss.h = Math.ceil(fit.rows.length * fit.lh + 60);
   const pw = Math.ceil(wordsCss.w * dpr), ph = Math.ceil(wordsCss.h * dpr);
   if (!wordsTex || wordsCanvas.width !== pw || wordsCanvas.height !== ph) {
     wordsCanvas.width = pw; wordsCanvas.height = ph;
@@ -3070,14 +3102,12 @@ function paintWords() {
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, wordsCss.w, wordsCss.h);
-  c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillStyle = 'rgba(255, 255, 255, 0.86)';
-  c.shadowColor = 'rgba(15, 45, 95, 0.55)'; c.shadowBlur = 12 * dpr; c.shadowOffsetY = 1 * dpr;
-  rows.forEach((r, i) => c.fillText(r, wordsCss.w / 2, 20 + lh * (i + 0.5)));
+  c.shadowColor = 'rgba(15, 45, 95, 0.35)'; c.shadowBlur = 18 * dpr; c.shadowOffsetY = 1 * dpr;
+  drawGiant(c, fit, wordsCss.w, wordsCss.h);
   c.shadowColor = 'transparent';
   wordsTex.needsUpdate = true;
 }
-if (document.fonts && document.fonts.load) document.fonts.load("400 16px 'Inter'").then(() => { if (words.html) paintWords(); });
+if (document.fonts && document.fonts.load) document.fonts.load("620 80px 'Allo Display'").then(() => { if (words.html) paintWords(); });
 // how many world units one screen pixel covers at a given distance ahead of the lens
 const unitsPerPx = (d) => (2 * d * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, innerHeight);
 // a screen position, as a point in front of the camera at distance d
@@ -3095,10 +3125,9 @@ function placeWords(t) {
   wordsMat.opacity = a * (1 - (words.gone || 0));
   const S = sky.material.uniforms;
   S.uClear.value = a; S.uThin.value = words.gone || 0;
-  S.uBox.value.set((wordsCss.w / 2 + 30) / Math.max(1, innerWidth), (wordsCss.h / 2 + 50) / Math.max(1, innerHeight));
+  S.uBox.value.set((wordsCss.w / 2) / Math.max(1, innerWidth), (wordsCss.h / 2) / Math.max(1, innerHeight));
   const u = unitsPerPx(WORDS_D);
   wordsPlane.scale.set(wordsCss.w * u * sc, wordsCss.h * u * sc, 1);
-  wordsLayout.sc = sc;
 }
 // ---- the poem in the canopy -----------------------------------------------------
 // Two lines of Mary Oliver, hung in the wood itself about half way up the trees:
@@ -3108,29 +3137,127 @@ function placeWords(t) {
 const POEM = ['Hello, internet stranger. Nice of you to stop by.', 'The leaves are out, stay a while.'];
 const poemCanvas = document.createElement('canvas');
 let poemTex = null;
-const poemMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false, opacity: 0 });
+const poemMat = new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false, opacity: 0 });
 const poemPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), poemMat);
-poemPlane.renderOrder = 2;   // after the canopy, so the leaves in front of it keep hiding it
+poemPlane.renderOrder = 2;   // over the whole canopy; the few branches in front are drawn after it
 poemPlane.frustumCulled = false;
 camera.add(poemPlane);
 const poemCss = { w: 1, h: 1 };
+// Just a few boughs cross in front of the greeting. They are grown for the spot, with
+// the canopy's own leaves, bark, light and wind. Each one runs in from beyond the edge
+// of the frame, so it is never seen to begin in mid air, thins and branches as it
+// comes, and its tip brushes the end of a row. Wood and leaves sway together, and the
+// climb goes up past them.
+// [side, the direction it comes from (degrees, 0 is right, 90 is up), row (0 the first,
+// 1 the last), how far down the letters, tree]
+const FRONT = [
+  [-1, 207, 1, 0.5, 'flame'],
+  [1, -14, 1, -0.5, 'gold'],
+  [1, 38, 0, -0.6, 'olive'],
+  [-1, 160, 0, -0.1, 'amber'],
+];
+const FRONT_LEAF = 50;   // css px across a sprig, the size of the canopy's own nearest leaves
+const frontGroup = new THREE.Group(), frontParts = [];
+frontGroup.visible = false;
+scene.add(frontGroup);
+const frontLeafMat = leafMat.clone();
+frontLeafMat.uniforms = { ...leafMat.uniforms, uRide: { value: 0 } };   // everything shared with the canopy but the ride
+frontLeafMat.depthTest = false; frontLeafMat.depthWrite = false;
+const frontWoodMat = new THREE.MeshLambertMaterial({ map: barkMat.map, color: new THREE.Color('#d8c6b4'), depthTest: false, depthWrite: false, transparent: true });
+let frontTop = 0;
+function growFront(fit) {
+  for (const f of frontParts) { f.wood.geometry.dispose(); f.leaf.geometry.dispose(); frontGroup.remove(f.wood, f.leaf); }
+  frontParts.length = 0;
+  const y0 = heightFor(heightPct), rise = Math.max(2.5, (heightFor(P.poemPct / 100) - y0) * 0.82);   // just under the words
+  frontTop = y0 + rise;
+  const k = innerHeight / 2 / Math.tan((camera.fov * Math.PI) / 360);   // pixels per unit of slope
+  const hh = (fit.rows.length * fit.lh) / 2;
+  const at = (sx, sy, dy) => new THREE.Vector3(P.camX - (sx * (rise + dy)) / k, y0 + rise + dy, P.camZ - (sy * (rise + dy)) / k);   // the camera looks straight up
+  const unit = rise / k, leafPx = FRONT_LEAF * (innerWidth < 720 ? 0.72 : 1), W = innerWidth / 2, H = innerHeight / 2;
+  // how far inside the end of a row a point is, in px (negative: clear of the words)
+  const inside = (x, y) => { let d = -1e9; fit.ws.forEach((w, i) => { if (Math.abs(y - (hh - (i + 0.5) * fit.lh)) < fit.lh * 0.5) d = Math.max(d, w / 2 - Math.abs(x)); }); return d; };
+  const allow = Math.min(fit.px * 0.6, 34);   // a leaf may cover this much of a row's end, and no more
+  // and never the full stop or comma a row ends on
+  const onStop = (x, y) => fit.ws.some((w, i) => /[.,!?]$/.test(fit.rows[i]) && Math.hypot(x - (w / 2 - fit.px * 0.12), y - (hh - (i + 0.5) * fit.lh - fit.px * 0.28)) < fit.px * 0.22 + leafPx * 0.3);
+  FRONT.forEach(([side0, from, rowAt, drop, family], bi) => {
+    const r = mulberry(5200 + bi * 31), R = (a, b) => a + r() * (b - a);
+    const row = Math.round(rowAt * (fit.rows.length - 1)), th = (from * Math.PI) / 180;
+    const Z2 = [side0 * (fit.ws[row] / 2 + leafPx * 0.75 - allow * 0.7), hh - (row + 0.5) * fit.lh - drop * fit.px];
+    // back along its direction until it is well outside the frame
+    const ux = Math.cos(th), uy = Math.sin(th), out = leafPx * 2.5;
+    const reach = Math.min(Math.abs(ux) > 0.01 ? ((ux > 0 ? W + out : -W - out) - Z2[0]) / ux : 1e9, Math.abs(uy) > 0.01 ? ((uy > 0 ? H + out : -H - out) - Z2[1]) / uy : 1e9);
+    const A = [Z2[0] + ux * reach, Z2[1] + uy * reach];
+    const dx = Z2[0] - A[0], dy = Z2[1] - A[1], len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
+    const bow = R(0.05, 0.09) * (bi % 2 ? -1 : 1), w1 = R(0, 6), w2 = R(0, 6);
+    const on = (t) => { const b = Math.sin(t * Math.PI) * bow * len + (Math.sin(t * 8 + w1) * 5 + Math.sin(t * 19 + w2) * 2) * Math.sin(Math.min(1, (1 - t) * 4) * Math.PI / 2); return [A[0] + dx * t + nx * b, A[1] + dy * t + ny * b]; };
+    const tb = new TubeBuilder();
+    const limb = (pts, ra, rb) => tb.addPath(pts.map((q, i) => ({ p: at(q[0], q[1], q[2] || 0), r: (ra + (rb - ra) * Math.pow(i / (pts.length - 1), 0.8)) * unit })), 7);
+    const thick = Math.min(9, 3 + len * 0.011), girth = (t) => thick + (0.9 - thick) * Math.pow(t, 0.8);
+    limb(Array.from({ length: 25 }, (_, i) => on(i / 24)), thick, 0.9);
+    const L = { pos: [], quat: [], scale: [], a: [], b: [], misc: [], inner: [], sun: [] };
+    const phase = R(0, 6.28), [ca, cb] = familyColors[family], shape = ROW_OF[family] ?? 1;
+    const sprig = (sx, sy, ang, size) => {
+      const far = (size / unit) * P.dabScale * 0.95;
+      for (const f of [0.1, 0.35, 0.6, 0.85, 1]) { const x = sx + Math.cos(ang) * far * f, y = sy + Math.sin(ang) * far * f; if (inside(x, y) > allow || onStop(x, y)) return; }   // the words stay readable
+      // the sprig's stalk end sits on the wood and it points along ang (on screen)
+      const px = (size / unit) * P.dabScale * 0.48, c = at(sx + Math.cos(ang) * px, sy + Math.sin(ang) * px, R(-0.12, 0.12));
+      const yAx = new THREE.Vector3(-Math.cos(ang), R(-0.25, 0.25), -Math.sin(ang)).normalize();
+      const zAx = new THREE.Vector3(R(-0.3, 0.3), -1, R(-0.3, 0.3)); zAx.addScaledVector(yAx, -zAx.dot(yAx)).normalize();
+      const xAx = new THREE.Vector3().crossVectors(yAx, zAx);
+      const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAx, yAx, zAx));
+      const j = R(0.88, 1.15);
+      L.pos.push(c.x, c.y, c.z); L.quat.push(q.x, q.y, q.z, q.w); L.scale.push(size);
+      L.a.push(ca.r * j, ca.g * j, ca.b * j); L.b.push(cb.r * j, cb.g * j, cb.b * j);
+      L.misc.push(phase + R(-0.12, 0.12), shape * ATLAS_COLS + Math.floor(r() * 4), 0, R(0.72, 1.05));
+      L.inner.push(R(0, 0.5)); L.sun.push(R(-0.4, 0.6));
+    };
+    const heading = Math.atan2(dy, dx), size = () => (R(0.72, 1.12) * leafPx * unit) / P.dabScale;
+    // side branches in turn along the bough, longest near its base, each with sprigs to
+    // either side and one at its end; a sprig here and there straight off the bough
+    const n = Math.max(5, Math.round(len / (leafPx * 1.25)));
+    for (let i = 0; i < n; i++) {
+      const t = 0.12 + (0.84 * (i + R(-0.2, 0.2))) / n, side = i % 2 ? 1 : -1, q = on(t), ang = heading + side * R(0.5, 0.95);
+      const bl = leafPx * (0.7 + 2.3 * (1 - t)) * R(0.8, 1.2), curl = side * -R(0.1, 0.35);
+      const pts = [q]; let a2 = ang, x = q[0], y = q[1];
+      for (let j = 0; j < 4; j++) { a2 += curl / 4; x += (Math.cos(a2) * bl) / 4; y += (Math.sin(a2) * bl) / 4; pts.push([x, y]); }
+      if (pts.some((e) => inside(e[0], e[1]) > allow * 0.5)) continue;
+      limb(pts, Math.max(0.9, girth(t) * 0.5), 0.6);
+      const m = Math.max(2, Math.round(bl / (leafPx * 0.42)));
+      for (let j = 1; j < m; j++) { const e = pts[Math.min(4, Math.round((j / m) * 4))]; sprig(e[0], e[1], a2 + (j % 2 ? 1 : -1) * R(0.5, 1.0), size() * 0.9); }
+      sprig(x, y, a2, size());
+      if (r() < 0.6) sprig(q[0], q[1], heading - side * R(0.6, 1.0), size() * 0.85);
+    }
+    const tip = on(1); sprig(tip[0], tip[1], heading, size()); sprig(...on(0.97), heading + 0.8, size() * 0.8); sprig(...on(0.95), heading - 0.8, size() * 0.8);
+    const g = new THREE.InstancedBufferGeometry();
+    g.index = plane.index; g.setAttribute('position', plane.attributes.position); g.setAttribute('uv', plane.attributes.uv);
+    for (const [name, arr, n] of [['iPos', L.pos, 3], ['iQuat', L.quat, 4], ['iScale', L.scale, 1], ['iColA', L.a, 3], ['iColB', L.b, 3], ['iMisc', L.misc, 4], ['iInner', L.inner, 1], ['iSun', L.sun, 1]]) g.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(arr), n));
+    g.instanceCount = L.scale.length;
+    const wood = new THREE.Mesh(tb.build(), frontWoodMat), leaf = new THREE.Mesh(g, frontLeafMat);
+    wood.frustumCulled = leaf.frustumCulled = false; wood.renderOrder = 3; leaf.renderOrder = 4;
+    frontGroup.add(wood, leaf);
+    frontParts.push({ wood, leaf, phase, x: at(...on(0.6), 0).x });
+  });
+}
+function swayFront() {
+  // the slow drift up at the start carries these branches with it, all but a little,
+  // so they stay across the words until the visitor begins to climb
+  const ride = 0.94 * ((flight && flight.idleRise) || 0);
+  frontGroup.visible = poemMat.opacity > 0.01 && camera.position.y < frontTop + ride + 0.5;
+  if (!frontGroup.visible) return;
+  frontLeafMat.uniforms.uRide.value = ride;
+  // the wood moves as the leaf shader moves the leaves on it
+  const T = leafMat.uniforms.uTime.value, sway = (0.08 + 0.16 * Math.min(1, frontTop / 30)) * leafMat.uniforms.uWind.value;
+  for (const f of frontParts) {
+    const gust = 0.7 + 0.3 * Math.sin(T * 0.21 + f.x * 0.05);
+    f.wood.position.set(Math.sin(T * 0.45 + f.phase) * sway * gust, ride, Math.cos(T * 0.34 + f.phase * 0.7) * sway * gust);
+  }
+}
 poemReady = true;
 function paintPoem() {
-  const dpr = Math.min(devicePixelRatio || 1, 2), big = P.poemSize, small = Math.round(P.poemSize * 0.8);
-  const fontBig = `400 ${big}px 'Inter', system-ui, -apple-system, sans-serif`, fontSmall = `400 ${small}px 'Inter', system-ui, -apple-system, sans-serif`;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
   const c = poemCanvas.getContext('2d');
-  const maxW = Math.min(Math.max(1, innerWidth) - 48, 760);
-  const rows = [];
-  POEM.forEach((line, i) => {
-    const attribution = false;   // all the lines are read at the same size
-    c.font = attribution ? fontSmall : fontBig;
-    let row = '';
-    for (const word of line.split(' ')) { const trial = row ? `${row} ${word}` : word; if (c.measureText(trial).width > maxW && row) { rows.push({ text: row, attribution }); row = word; } else row = trial; }
-    if (row) rows.push({ text: row, attribution });
-  });
-  const lhBig = big * 1.55, lhSmall = small * 2.4;
-  poemCss.w = Math.ceil(Math.max(1, ...rows.map((r) => { c.font = r.attribution ? fontSmall : fontBig; return c.measureText(r.text).width; })) + 12);
-  poemCss.h = Math.ceil(rows.reduce((h, r) => h + (r.attribution ? lhSmall : lhBig), 0) + 12);
+  const fit = fitGiant(c, POEM);
+  poemCss.w = Math.ceil(fit.w + 60); poemCss.h = Math.ceil(fit.rows.length * fit.lh + 60);
   const pw = Math.ceil(poemCss.w * dpr), ph = Math.ceil(poemCss.h * dpr);
   if (!poemTex || poemCanvas.width !== pw || poemCanvas.height !== ph) {
     poemCanvas.width = pw; poemCanvas.height = ph;
@@ -3141,27 +3268,23 @@ function paintPoem() {
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, poemCss.w, poemCss.h);
-  c.textAlign = 'center'; c.textBaseline = 'middle';
-  let y = 6;
-  for (const r of rows) {
-    const lh = r.attribution ? lhSmall : lhBig;
-    c.font = r.attribution ? fontSmall : fontBig;
-    c.fillStyle = r.attribution ? 'rgba(255, 255, 255, 0.7)' : 'rgba(255, 255, 255, 0.95)';
-    c.fillText(r.text, poemCss.w / 2, y + lh / 2);
-    y += lh;
-  }
+  c.shadowColor = 'rgba(12, 28, 20, 0.4)'; c.shadowBlur = 22 * dpr;   // lifts the white off the bright leaves behind
+  drawGiant(c, fit, poemCss.w, poemCss.h);
+  c.shadowColor = 'transparent';
   poemTex.needsUpdate = true;
+  growFront(fit);
 }
-if (document.fonts && document.fonts.load) document.fonts.load("500 24px 'Inter'").then(paintPoem);
+if (document.fonts && document.fonts.load) document.fonts.load("620 80px 'Allo Display'").then(paintPoem);
 function placePoem(t) {
   const d = heightFor(P.poemPct / 100) - camera.position.y;   // how far above the lens the lines hang
-  if (d < 2.5) { poemMat.opacity = 0; return; }
+  if (d < 1.4) { poemMat.opacity = 0; frontGroup.visible = false; return; }
   poemPlane.position.set(0, 0, -d);
   const u = unitsPerPx(d), sc = 1;
   poemPlane.scale.set(poemCss.w * u * sc, poemCss.h * u * sc, 1);
   // in from the arrival, out as the camera comes up to it
   const inK = arrival.done ? Math.min(1, (t - (arrival.doneAt || t)) / 1.2) : 0;
-  poemMat.opacity = inK * sstep(2, 5, d);
+  poemMat.opacity = inK * sstep(1.4, 3.4, d);   // solid white until the climb is nearly up to it
+  swayFront();
 }
 // each loose leaf is painted into its own small canvas every frame (the same
 // strokes as before), shown on a sprite that sits nearer or farther than the words
@@ -3247,6 +3370,7 @@ function frame() {
     // and a direction before anyone scrolls; the scroll takes that motion over
     flight.idle = Math.min(1, (flight.idle || 0) + dt / 14);
     const idleRise = reduceMotion ? 0 : 3.2 * flight.idle * flight.idle * (3 - 2 * flight.idle) * (1 - u);
+    flight.idleRise = idleRise;
     camera.position.y = flight.from + idleRise + (GROUND_Y + P.rise - flight.from) * e;
     camera.position.x = P.camX; camera.position.z = P.camZ;
     roll = reduceMotion ? 0 : u * u * P.spiral;        // slow spiral as it climbs
@@ -3375,7 +3499,6 @@ if (location.hash.includes('dials')) {
     ]],
     ['Poem', [
       ['poemPct', 'height, % of trees', 10, 100, 1],
-      ['poemSize', 'size', 14, 48, 1, paintPoem],
     ]],
     ['Depth', [
       ['depthFade', 'opacity fade with height', 0, 1, 0.01],
@@ -3411,7 +3534,7 @@ if (location.hash.includes('dials')) {
   css.textContent = `
     .dk { position: fixed; top: 14px; left: 14px; z-index: 60; width: 264px; max-height: calc(100vh - 28px); overflow: auto; overscroll-behavior: contain;
       background: rgba(22, 22, 24, 0.9); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #f2f2f2; border-radius: 16px; padding: 8px;
-      font: 500 12px/1 'Inter', system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); cursor: default; user-select: none; -webkit-user-select: none; }
+      font: 500 12px/1 'Allo', system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); cursor: default; user-select: none; -webkit-user-select: none; }
     .dk * { box-sizing: border-box; }
     .dk-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 10px; font-weight: 600; letter-spacing: 0.01em; }
     .dk-head button { all: unset; cursor: pointer; opacity: 0.6; padding: 4px 6px; border-radius: 6px; }
