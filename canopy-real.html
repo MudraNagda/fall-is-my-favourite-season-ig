@@ -518,6 +518,10 @@ const sky = new THREE.Mesh(
       uTime: { value: 0 },
       uClouds: { value: cloudTex },
       uTile: { value: CLOUD_TILE },
+      uRes: { value: new THREE.Vector2(1, 1) },      // the size of the picture being drawn
+      uBox: { value: new THREE.Vector2(0.3, 0.1) },  // how much of it the intro takes up
+      uClear: { value: 0 },  // 0..1, the clouds part behind the intro as it fades in
+      uThin: { value: 0 },   // 0..1, and thin out everywhere once the work is on screen
     },
     vertexShader: `
       varying vec3 vDir;
@@ -526,7 +530,7 @@ const sky = new THREE.Mesh(
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform vec3 uZenith, uHorizon, uPale, uGlow, uWhite, uSun; uniform float uLift, uTime, uTile; uniform sampler2D uClouds;
+      uniform vec3 uZenith, uHorizon, uPale, uGlow, uWhite, uSun; uniform float uLift, uTime, uTile, uClear, uThin; uniform vec2 uRes, uBox; uniform sampler2D uClouds;
       varying vec3 vDir;
       void main() {
         vec3 dir = normalize(vDir);
@@ -539,7 +543,10 @@ const sky = new THREE.Mesh(
         if (dir.y > 0.03) {
           vec2 p = dir.xz / (dir.y + 0.15) * 1.25 + vec2(0.011, 0.004) * uTime;
           vec4 c = texture2D(uClouds, p / uTile);
-          float cover = c.a * (1.0 - 0.9 * smoothstep(0.93, 0.985, dir.y)) * smoothstep(0.03, 0.3, dir.y);   // the patch behind the words stays mostly clear
+          float cover = c.a * (1.0 - 0.9 * smoothstep(0.93, 0.985, dir.y)) * smoothstep(0.03, 0.3, dir.y);   // the patch straight overhead stays mostly clear
+          // white words need blue behind them
+          float behind = 1.0 - smoothstep(1.05, 2.3, length((gl_FragCoord.xy / uRes - 0.5) / uBox));
+          cover *= (1.0 - 0.98 * behind * uClear) * (1.0 - 0.9 * uThin);
           vec3 cc = c.rgb * 1.25 + vec3(1.0, 0.92, 0.75) * pow(d, 10.0) * (1.0 - c.a) * 1.6;   // a silver edge near the sun
           col = mix(col, cc, cover);
         }
@@ -2985,6 +2992,7 @@ function drawStage(t) {
   const rt = sceneBuffer(sw, sh);
   rt.viewport.set(0, 0, sw, sh);
   rt.scissor.set(0, 0, sw, sh);
+  sky.material.uniforms.uRes.value.set(sw, sh);
   renderer.setRenderTarget(rt);
   renderer.render(scene, camera);
   // then the finished picture onto the canvas
@@ -3085,6 +3093,9 @@ function placeWords(t) {
     a = k; sc = reduceMotion ? 1 : 0.75 + 0.25 * (1 - Math.pow(1 - ks, 3));   // eases up to full size as it fades in
   } else if (words.hiddenAt !== null) a = Math.max(0, 1 - (t - words.hiddenAt) / 1.1);
   wordsMat.opacity = a * (1 - (words.gone || 0));
+  const S = sky.material.uniforms;
+  S.uClear.value = a; S.uThin.value = words.gone || 0;
+  S.uBox.value.set((wordsCss.w / 2 + 30) / Math.max(1, innerWidth), (wordsCss.h / 2 + 50) / Math.max(1, innerHeight));
   const u = unitsPerPx(WORDS_D);
   wordsPlane.scale.set(wordsCss.w * u * sc, wordsCss.h * u * sc, 1);
   wordsLayout.sc = sc;

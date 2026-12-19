@@ -140,6 +140,8 @@
   }
   #grainWhite { z-index: 7; }  /* the same grain carries on over the site and the leaves */
   /* work: a short, plain list on the sky; the leaves keep falling over it */
+  /* the sky behind now has real white clouds: a soft blue shadow keeps white text readable over them */
+  .work { text-shadow: 0 1px 14px rgba(15, 45, 95, 0.55), 0 0 2px rgba(15, 45, 95, 0.3); }
   .work { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 2vh max(24px, 6vw) 22vh; }
   .work h2, .work h3 { margin: 0; font: 500 11px/1.4 'Inter', system-ui, sans-serif; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.7; }
   .work ol { list-style: none; margin: 0; padding: 0; }
@@ -446,6 +448,59 @@ const sun = new THREE.DirectionalLight(new THREE.Color('#ffe9c9'), 2.2);
 sun.position.copy(SUN_DIR).multiplyScalar(100);
 scene.add(sun);
 
+// ---- clouds, baked -------------------------------------------------------------
+// The clouds are worked out once, when the page loads, into a seamless tiling image
+// (colour and coverage, lit from the sun's side). Each frame the sky only reads it,
+// sliding it slowly, instead of recomputing every cloud for every pixel.
+const CLOUD_TILE = 6;
+function bakeClouds() {
+  const N = 2048;
+  const rt = new THREE.WebGLRenderTarget(N, N, {
+    depthBuffer: false, generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+    wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
+  });
+  rt.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const mat = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false,
+    uniforms: { uSun: { value: SUN_DIR }, uTile: { value: CLOUD_TILE } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
+    fragmentShader: `
+      uniform vec3 uSun; uniform float uTile; varying vec2 vUv;
+      float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+      // value noise that wraps around every 'per' units, so the image tiles without a seam
+      float tnoise(vec2 p, float per) {
+        vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(mod(i, per)), hash(mod(i + vec2(1.0, 0.0), per)), u.x), mix(hash(mod(i + vec2(0.0, 1.0), per)), hash(mod(i + vec2(1.0, 1.0), per)), u.x), u.y);
+      }
+      float tfbm(vec2 p, float per, int oct) {
+        float v = 0.0, a = 0.5;
+        for (int i = 0; i < 6; i++) { if (i >= oct) break; v += a * tnoise(p, per); p *= 2.0; per *= 2.0; a *= 0.5; }
+        return v;
+      }
+      vec2 warp(vec2 p) { return p + 0.45 * vec2(tfbm(p + vec2(5.2, 1.3), uTile, 3), tfbm(p + vec2(1.7, 9.2), uTile, 3)); }
+      float dens(vec2 p) { vec2 w = warp(p); return tfbm(w, uTile, 5) + 0.28 * (tfbm(w * 3.0, uTile * 3.0, 3) - 0.5); }
+      void main() {
+        vec2 p = vUv * uTile;
+        float D = dens(p);
+        float cover = smoothstep(0.6, 0.65, D);
+        vec2 toward = normalize(uSun.xz) * 0.07;
+        float occl = max(0.0, tfbm(warp(p + toward), uTile, 3) - tfbm(warp(p), uTile, 3)) * 1.6;
+        float lit = clamp(1.0 - occl * 5.5 - (D - 0.65) * 1.8, 0.0, 1.0);
+        vec3 cc = mix(vec3(0.42, 0.5, 0.66), vec3(1.22, 1.17, 1.08), lit);
+        gl_FragColor = vec4(cc / 1.25, cover);   // stored a little dim so the brightest tops fit
+      }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+  quad.frustumCulled = false;
+  const sc = new THREE.Scene(); sc.add(quad);
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(rt); renderer.render(sc, new THREE.Camera()); renderer.setRenderTarget(prev);
+  mat.dispose(); quad.geometry.dispose();
+  return rt.texture;
+}
+const cloudTex = bakeClouds();
+
 // ---- sky dome --------------------------------------------------------------
 const sky = new THREE.Mesh(
   new THREE.SphereGeometry(500, 32, 16),
@@ -460,6 +515,13 @@ const sky = new THREE.Mesh(
       uWhite: { value: SKY_WHITE },
       uSun: { value: SUN_DIR },
       uLift: { value: 0 },  // 0..1, how far the light has opened
+      uTime: { value: 0 },
+      uClouds: { value: cloudTex },
+      uTile: { value: CLOUD_TILE },
+      uRes: { value: new THREE.Vector2(1, 1) },      // the size of the picture being drawn
+      uBox: { value: new THREE.Vector2(0.3, 0.1) },  // how much of it the intro takes up
+      uClear: { value: 0 },  // 0..1, the clouds part behind the intro as it fades in
+      uThin: { value: 0 },   // 0..1, and thin out everywhere once the work is on screen
     },
     vertexShader: `
       varying vec3 vDir;
@@ -468,13 +530,27 @@ const sky = new THREE.Mesh(
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
-      uniform vec3 uZenith, uHorizon, uPale, uGlow, uWhite, uSun; uniform float uLift;
+      uniform vec3 uZenith, uHorizon, uPale, uGlow, uWhite, uSun; uniform float uLift, uTime, uTile, uClear, uThin; uniform vec2 uRes, uBox; uniform sampler2D uClouds;
       varying vec3 vDir;
       void main() {
-        float h = clamp(vDir.y, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uZenith, pow(h, 0.65));
+        vec3 dir = normalize(vDir);
+        float h = clamp(dir.y, 0.0, 1.0);
+        // deep blue overhead, paler toward the horizon and toward the sun
+        float d = max(dot(dir, uSun), 0.0);
+        vec3 col = mix(uHorizon, uZenith * 0.88, pow(h, 0.55));
+        col = mix(col, uHorizon * 1.15, 0.35 * pow(d, 4.0));
+        // the clouds, read from the baked image and slid slowly along
+        if (dir.y > 0.03) {
+          vec2 p = dir.xz / (dir.y + 0.15) * 1.25 + vec2(0.011, 0.004) * uTime;
+          vec4 c = texture2D(uClouds, p / uTile);
+          float cover = c.a * (1.0 - 0.9 * smoothstep(0.93, 0.985, dir.y)) * smoothstep(0.03, 0.3, dir.y);   // the patch straight overhead stays mostly clear
+          // white words need blue behind them
+          float behind = 1.0 - smoothstep(1.05, 2.3, length((gl_FragCoord.xy / uRes - 0.5) / uBox));
+          cover *= (1.0 - 0.98 * behind * uClear) * (1.0 - 0.9 * uThin);
+          vec3 cc = c.rgb * 1.25 + vec3(1.0, 0.92, 0.75) * pow(d, 10.0) * (1.0 - c.a) * 1.6;   // a silver edge near the sun
+          col = mix(col, cc, cover);
+        }
         // the sun, up to the right: a wide warm haze and a tighter bright core
-        float d = max(dot(normalize(vDir), uSun), 0.0);
         col += vec3(1.0, 0.93, 0.78) * (0.16 * pow(d, 14.0) + 0.45 * pow(d, 260.0)) * (1.0 - uLift);
         // The whole sky brightens together, with no edge anywhere. It stays in its
         // own hue as it lightens (blue to pale blue), and only near the end picks up
@@ -496,27 +572,36 @@ scene.add(sky);
 
 // ---- bark texture: dark brown, mottled, a little lichen ---------------------
 function barkTexture() {
+  // grey-brown bark with long vertical furrows, ridges catching a little light,
+  // small horizontal lenticels and a few patches of lichen
   const W = 256, H = 1024;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#7d5d45';
+  ctx.fillStyle = '#5b5047';
   ctx.fillRect(0, 0, W, H);
   const r = mulberry(77);
+  for (let i = 0; i < 70; i++) {                       // furrows: dark wandering vertical lines
+    let x = r() * W; const w = 1.5 + r() * 4;
+    ctx.strokeStyle = `rgba(28, 22, 18, ${0.25 + r() * 0.35})`; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.moveTo(x, -20);
+    for (let y = 0; y <= H + 20; y += 40) { x += (r() - 0.5) * 9; ctx.lineTo(x, y); }
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(150, 138, 122, ${0.12 + r() * 0.12})`; ctx.lineWidth = w * 0.6;   // the ridge beside it
+    ctx.translate(w * 1.3, 0); ctx.stroke(); ctx.translate(-w * 1.3, 0);
+  }
   const blot = (color, n, rx, ry, alpha) => {
     ctx.fillStyle = color;
     for (let i = 0; i < n; i++) {
       ctx.globalAlpha = alpha * (0.5 + r());
       ctx.beginPath();
-      ctx.ellipse(r() * W, r() * H, rx * (0.4 + r()), ry * (0.4 + r()), r() * 6.3, 0, 6.3);
+      ctx.ellipse(r() * W, r() * H, rx * (0.4 + r()), ry * (0.4 + r()), 0, 0, 6.3);
       ctx.fill();
     }
   };
-  blot('#9c7b5e', 200, 30, 48, 0.26);   // warmer patches
-  blot('#4a372a', 180, 24, 40, 0.2);    // deep shadows
-  blot('#5e5a3a', 70, 16, 22, 0.14);    // lichen
-  blot('#241a12', 220, 10, 2, 0.18);    // lenticel scratches, horizontal
-  blot('#3a2b1f', 40, 3, 90, 0.14);     // faint vertical seams
+  blot('#7a6e62', 120, 26, 60, 0.14);   // paler weathered patches
+  blot('#6f7a5a', 50, 14, 18, 0.2);     // lichen
+  blot('#1c1612', 260, 6, 1.5, 0.3);    // lenticels
   ctx.globalAlpha = 1;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -525,75 +610,198 @@ function barkTexture() {
   return tex;
 }
 
-// ---- leaf dab atlas ----------------------------------------------------------
-// 2x2 atlas of painterly "dabs": each cell is 3-5 overlapping leaf shapes.
-// R channel = which of the two family hues this leaf takes, G = luminance
-// shading, A = coverage with a softened, slightly ragged edge.
-function dabAtlas() {
-  const S = 512, CELL = 256;
-  const c = document.createElement('canvas');
-  c.width = S; c.height = S;
-  const ctx = c.getContext('2d');
-  const r = mulberry(4242);
-  const leaf = (cx, cy, ang, len, wid, hue, lum) => {
-    // pointed ellipse with a jittered outline
-    const pts = [];
-    const n = 22;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2;
-      const ex = Math.cos(a) * len;
-      const ey = Math.sin(a) * wid * (0.75 + 0.25 * Math.abs(Math.cos(a)));
-      const j = 1 + (r() - 0.5) * 0.16;
-      pts.push([
-        cx + (ex * Math.cos(ang) - ey * Math.sin(ang)) * j,
-        cy + (ex * Math.sin(ang) + ey * Math.cos(ang)) * j,
-      ]);
+// ---- leaf shapes ---------------------------------------------------------------
+// Real silhouettes, in a frame where the stalk joins at (0, 0) and the tip points up
+// to (0, -1). Each returns its outline, its veins (quadratic curves) and its midrib.
+//   maple: five pointed lobes, coarse saw teeth, a notch where the stalk joins
+//   ovate: beech / birch / aspen, an egg shape with fine serration
+//   lance: willow, long and narrow
+//   blossom: five round petals, each with a small notch
+function leafOutline(kind, rand) {
+  const R = (a, b) => a + rand() * (b - a);
+  const pts = [], veins = [];
+  let mid = null;
+  if (kind === 'maple') {
+    const cy = -0.42, N = 180, spin = R(-0.08, 0.08);
+    const lobes = [[-Math.PI / 2, 1], [-Math.PI / 2 - R(0.72, 0.86), R(0.78, 0.9)], [-Math.PI / 2 + R(0.72, 0.86), R(0.78, 0.9)],
+      [-Math.PI / 2 - R(1.6, 1.85), R(0.42, 0.55)], [-Math.PI / 2 + R(1.6, 1.85), R(0.42, 0.55)]].map(([a, l]) => [a + spin, l]);
+    const teeth = Math.round(R(30, 40));
+    for (let i = 0; i < N; i++) {
+      const a = -Math.PI / 2 + (i / N) * Math.PI * 2;
+      let rad = 0.19;
+      for (const [la, ll] of lobes) {
+        const d = Math.abs(Math.atan2(Math.sin(a - la), Math.cos(a - la)));
+        rad = Math.max(rad, 0.19 + ll * 0.39 * Math.pow(Math.max(0, 1 - d / 0.68), 1.15));
+      }
+      const saw = ((i / N) * teeth) % 1;
+      rad *= 1 + 0.08 * saw * Math.min(1, Math.max(0, (rad - 0.2) / 0.15));
+      const db = Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2)));
+      if (db < 0.4) rad *= 0.5 + 0.5 * (db / 0.4);
+      pts.push([Math.cos(a) * rad, cy + Math.sin(a) * rad]);
     }
-    const g = ctx.createLinearGradient(
-      cx - Math.cos(ang) * len, cy - Math.sin(ang) * len,
-      cx + Math.cos(ang) * len, cy + Math.sin(ang) * len,
-    );
-    const hueByte = Math.round(hue * 255);
-    g.addColorStop(0, `rgb(${hueByte},${Math.round(lum * 0.72 * 255)},0)`);
-    g.addColorStop(1, `rgb(${hueByte},${Math.round(lum * 255)},0)`);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let k = 1; k < n; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-    ctx.closePath();
-    ctx.fill();
-    // shadowed rim so each leaf keeps its outline where dabs overlap
-    ctx.strokeStyle = `rgb(${hueByte},${Math.round(lum * 0.42 * 255)},0)`;
-    ctx.lineWidth = 4;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-  };
-  for (let cell = 0; cell < 4; cell++) {
-    const ox = (cell % 2) * CELL, oy = Math.floor(cell / 2) * CELL;
-    const count = 3 + Math.floor(r() * 3);
-    for (let i = 0; i < count; i++) {
-      leaf(
-        ox + CELL / 2 + (r() - 0.5) * 90,
-        oy + CELL / 2 + (r() - 0.5) * 90,
-        r() * Math.PI,
-        44 + r() * 30,
-        22 + r() * 14,
-        r(),
-        0.32 + r() * 0.68,
-      );
+    for (const [la, ll] of lobes) {
+      const L = 0.15 + ll * 0.41;
+      veins.push([0, cy + 0.1, Math.cos(la) * L * 0.4, cy + Math.sin(la) * L * 0.4, Math.cos(la) * L, cy + Math.sin(la) * L, 1]);
+      for (const side of [-1, 1]) for (const at of [0.45, 0.7]) {   // small veins off each main one
+        const bx = Math.cos(la) * L * at, by = cy + Math.sin(la) * L * at, sa = la + side * 0.75;
+        veins.push([bx, by, bx + Math.cos(sa) * 0.06, by + Math.sin(sa) * 0.06, bx + Math.cos(sa + side * -0.3) * 0.13, by + Math.sin(sa + side * -0.3) * 0.13, 0]);
+      }
+    }
+    mid = [0, 0, 0, cy + 0.1];
+  } else if (kind === 'blossom') {
+    const cy = -0.5, N = 150, spin = R(0, Math.PI * 2);
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2, c = Math.abs(Math.cos(2.5 * (a - spin)));
+      const rad = 0.5 * (0.22 + 0.78 * Math.pow(c, 0.45)) * (1 - 0.1 * Math.pow(c, 60));
+      pts.push([Math.cos(a) * rad, cy + Math.sin(a) * rad]);
+    }
+    mid = null;
+  } else {
+    const lance = kind === 'lance';
+    const W = lance ? R(0.11, 0.15) : R(0.26, 0.33), stalk = lance ? 0.06 : 0.1;
+    const toothed = !lance && rand() < 0.5, teeth = lance ? 46 : R(16, 24), N = 80;
+    const lean = R(0.82, 1.02), bend = R(-0.05, 0.05);   // one half a little narrower, the blade a little curved
+    const half = (t) => {
+      let w = W * Math.pow(Math.sin(Math.PI * Math.pow(t, lance ? 0.85 : 0.95)), lance ? 0.8 : 0.9);
+      w *= 1 - 0.55 * Math.pow(Math.max(0, (t - 0.72) / 0.28), 1.6);          // drawn out into a tip
+      const edge = t > 0.06 && t < 0.95 ? 1 : 0;
+      w *= 1 + edge * (toothed ? 0.06 * ((t * teeth) % 1) : 0.03 * Math.sin(t * teeth * 6.283));   // toothed, or gently wavy
+      return w;
+    };
+    const y = (t) => -(stalk + t * (1 - stalk));
+    const cx = (t) => bend * Math.sin(Math.PI * t);
+    for (let i = 0; i <= N; i++) { const t = i / N; pts.push([cx(t) + half(t), y(t)]); }
+    for (let i = N; i >= 0; i--) { const t = i / N; pts.push([cx(t) - half(t) * lean, y(t)]); }
+    const pairs = lance ? 9 : Math.round(R(7, 10));
+    for (let k = 0; k < pairs; k++) {
+      // side veins run straight and parallel from the midrib almost to the margin
+      const t = 0.08 + (k / pairs) * 0.8, yy = y(t), w = half(Math.min(1, t + 0.12)) * 0.88;
+      for (const sx of [-1, 1]) { const ww = sx < 0 ? w * lean : w; veins.push([cx(t), yy, cx(t) + sx * ww * 0.5, yy - ww * 0.42, cx(t) + sx * ww, yy - ww * 0.82, 0]); }
+    }
+    mid = [cx(0), 0, cx(1), -0.97];
+  }
+  return { pts, veins, mid };
+}
+
+// ---- leaf atlas --------------------------------------------------------------------
+// A row per kind of tree (maple, ovate, willow, blossom). Across each row, three
+// densities of four sprigs: near, mid and far. A far tree's patches are drawn larger
+// in the wood, so its sprigs hold more, smaller leaves: every real leaf is about the
+// same size, so the farther away it is the smaller it looks.
+// A sprig is a few leaves of one kind on short stalks, so every dab reads as many
+// small leaves rather than one large blob. No outlines: a real leaf has none.
+// Channels: R = where the leaf sits between its tree's two hues (it shifts from stalk
+// to tip, so each leaf changes colour within itself), G = how much light it lets
+// through (veins and spots are darker, leaves at the back of a sprig dimmer),
+// B = the leaf's other colour (green still at the stalk of a turning leaf, the
+// yellow heart of a blossom), A = coverage.
+const LEAF_ROWS = ['maple', 'ovate', 'lance', 'blossom'];
+const ROW_OF = { flame: 0, gold: 1, olive: 1, amber: 2, spruce: 2, ember: 3, lime: 3 };
+const ATLAS_COLS = 12, DENSITY = [1, 0.62, 0.42];
+function dabAtlas() {
+  const CELL = 256, SW = CELL * ATLAS_COLS, S = CELL * 4;
+  const mk = () => { const c = document.createElement('canvas'); c.width = SW; c.height = S; return c.getContext('2d'); };
+  const H = mk(), Lm = mk(), A = mk();
+  const rand = mulberry(4242);
+  const R = (a, b) => a + rand() * (b - a);
+  const grey = (v) => { const n = Math.round(Math.max(0, Math.min(1, v)) * 255); return `rgb(${n},${n},${n})`; };
+  const trace = (c, pts) => { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.closePath(); };
+  function leaf(kind, x, y, ang, len, lum) {
+    const sh = leafOutline(kind, rand);
+    const h0 = R(0, 0.55), h1 = Math.min(1, h0 + R(0.2, 0.6));
+    const green = kind === 'blossom' ? 1 : (rand() < 0.55 ? R(0.35, 1) : 0);
+    const spots = kind === 'maple' || kind === 'ovate' ? Math.floor(R(0, 3.2)) : 0;
+    const spotAt = Array.from({ length: spots }, () => [R(-0.15, 0.15), R(-0.8, -0.25), R(0.02, 0.05)]);
+    for (const c of [H, Lm, A]) {
+      c.save(); c.translate(x, y); c.rotate(ang); c.scale(len, len);
+      trace(c, sh.pts);
+      if (c === H) {
+        const g = c.createLinearGradient(0, 0, 0, -1); g.addColorStop(0, grey(h0)); g.addColorStop(1, grey(h1));
+        c.fillStyle = g; c.fill();
+      } else if (c === A) {
+        let g;
+        if (kind === 'blossom') { g = c.createRadialGradient(0, -0.5, 0, 0, -0.5, 0.5); g.addColorStop(0, grey(1)); g.addColorStop(0.28, grey(0.6)); g.addColorStop(0.42, grey(0)); }
+        else { g = c.createLinearGradient(0, 0, 0, -1); g.addColorStop(0, grey(green)); g.addColorStop(0.45, grey(green * 0.25)); g.addColorStop(0.7, grey(0)); }
+        c.fillStyle = g; c.fill();
+      } else {
+        // a little brighter toward the middle of the blade, where it is thinnest to the light
+        const g = c.createRadialGradient(0, -0.5, 0, 0, -0.5, 0.6); g.addColorStop(0, grey(lum)); g.addColorStop(1, grey(lum * 0.86));
+        c.fillStyle = g; c.fill();
+        c.save(); trace(c, sh.pts); c.clip();
+        c.lineCap = 'round';
+        for (const v of sh.veins) {
+          c.strokeStyle = grey(lum * (v[6] ? 0.66 : 0.8)); c.lineWidth = (v[6] ? 1.5 : 0.9) / len;
+          c.beginPath(); c.moveTo(v[0], v[1]); c.quadraticCurveTo(v[2], v[3], v[4], v[5]); c.stroke();
+        }
+        if (sh.mid) { c.strokeStyle = grey(lum * 0.6); c.lineWidth = 1.8 / len; c.beginPath(); c.moveTo(sh.mid[0], sh.mid[1]); c.lineTo(sh.mid[2], sh.mid[3]); c.stroke(); }
+        for (const [sx, sy, sr] of spotAt) { c.fillStyle = grey(lum * R(0.45, 0.7)); c.beginPath(); c.ellipse(sx, sy, sr, sr * R(0.6, 1), R(0, 3), 0, Math.PI * 2); c.fill(); }
+        c.restore();
+      }
+      c.restore();
     }
   }
-  // soften edges a touch so the alpha cutout reads like a wet brush edge
-  const soft = document.createElement('canvas');
-  soft.width = S; soft.height = S;
-  const sctx = soft.getContext('2d');
-  sctx.filter = 'blur(1.2px)';
-  sctx.drawImage(c, 0, 0);
-  const tex = new THREE.CanvasTexture(soft);
+  function stalk(x0, y0, x1, y1) {
+    for (const [c, v] of [[H, 0.2], [Lm, 0.3], [A, 0.9]]) {
+      c.strokeStyle = grey(v); c.lineWidth = 2; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo((x0 + x1) / 2 + R(-6, 6), (y0 + y1) / 2 + R(-6, 6), x1, y1); c.stroke();
+    }
+  }
+  const drawCol = (col) => { for (let row = 0; row < 4; row++) {
+    const kind = LEAF_ROWS[row], ox = col * CELL, oy = row * CELL, f = DENSITY[Math.floor(col / 4)];
+    for (const c of [H, Lm, A]) { c.save(); c.beginPath(); c.rect(ox + 6, oy + 6, CELL - 12, CELL - 12); c.clip(); }
+    const base = kind === 'blossom' ? 6 + Math.floor(R(0, 4)) : kind === 'maple' ? 3 + Math.floor(R(0, 2)) : 5 + Math.floor(R(0, 3));
+    const sprigs = f === 1 ? 1 : f > 0.5 ? 2 : 4;
+    const per = Math.max(2, Math.round(base / Math.pow(f, 1.6) / sprigs));
+    for (let sg = 0; sg < sprigs; sg++) {
+      const sa = R(0, Math.PI * 2), sr = sprigs === 1 ? R(0, 14) : R(28, 62);
+      const cx = ox + CELL / 2 + Math.cos(sa) * sr, cy = oy + CELL / 2 + Math.sin(sa) * sr;
+      const turn = R(0, Math.PI * 2);
+      for (let i = 0; i < per; i++) {
+        // fanned around the sprig, the ones drawn first sit behind and get less light
+        const ang = turn + (i / per) * Math.PI * 2 + R(-0.35, 0.35);
+        const reach = (kind === 'blossom' ? R(10, 52) : R(8, 22)) * f;
+        const bx = cx + Math.sin(ang) * reach, by = cy - Math.cos(ang) * reach;
+        const len = (kind === 'maple' ? R(88, 112) : kind === 'lance' ? R(92, 118) : kind === 'blossom' ? R(36, 54) : R(66, 92)) * f;
+        const lum = 0.58 + 0.42 * (i / Math.max(1, per - 1)) * R(0.85, 1);
+        if (kind !== 'blossom') stalk(cx, cy, bx, by);
+        leaf(kind, bx, by, ang, len, lum);
+      }
+    }
+    for (const c of [H, Lm, A]) c.restore();
+  }
+  };
+  // combine the three drawings into one texture, with a faint mottle in the light channel
+  const out = document.createElement('canvas'); out.width = SW; out.height = S;
+  const oc = out.getContext('2d');
+  const compose = (x0, x1) => {
+    const w = x1 - x0;
+    const hd = H.getImageData(x0, 0, w, S).data, ld = Lm.getImageData(x0, 0, w, S).data, ad = A.getImageData(x0, 0, w, S).data;
+    const img = oc.createImageData(w, S), o = img.data;
+    for (let i = 0, px = 0; i < o.length; i += 4, px++) {
+      const x = x0 + (px % w), y = (px / w) | 0;
+      const m = 0.92 + 0.12 * (((Math.sin((x >> 1) * 12.9898 + (y >> 1) * 78.233) * 43758.5453) % 1 + 1) % 1);
+      o[i] = hd[i]; o[i + 1] = Math.min(255, ld[i + 1] * m); o[i + 2] = ad[i + 2]; o[i + 3] = ld[i + 3];
+    }
+    oc.putImageData(img, x0, 0);
+  };
+  // Only the near sprigs are drawn before the page appears. Until the rest are ready,
+  // mid and far trees borrow them; the smaller-leaved ones are then drawn a column at a
+  // time while the page is idle, and swapped in, mostly during the soft fade-in.
+  for (let col = 0; col < 4; col++) drawCol(col);
+  compose(0, 4 * CELL);
+  const tex = new THREE.CanvasTexture(out);
   tex.colorSpace = THREE.NoColorSpace;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const idle = window.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 300 }) : (f) => setTimeout(f, 30);
+  let next = 4;
+  const step = () => {
+    drawCol(next); compose(next * CELL, (next + 1) * CELL); next++;
+    if (next < ATLAS_COLS) idle(step);
+    else { tex.needsUpdate = true; if (typeof leafMat !== 'undefined') leafMat.uniforms.uDens.value = 1; }
+  };
+  idle(step);
   return tex;
 }
 
@@ -664,7 +872,7 @@ const Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
 const familyColors = {};
 for (const [k, [a, b]] of Object.entries(FAMILIES)) familyColors[k] = [new THREE.Color(a), new THREE.Color(b)];
 
-function addDab(p, family, scale) {
+function addDab(p, family, scale, dens = 0) {
   // keep a window of sky open straight overhead. Most leaves inside that cone
   // are "flight-only": scaled to nothing while the viewer lies on the ground,
   // grown in once the camera lifts, so the ascent still pushes through foliage.
@@ -702,7 +910,7 @@ function addDab(p, family, scale) {
   leaves.scale.push(scale);
   leaves.colA.push(a.r * jitter, a.g * jitter, a.b * jitter);
   leaves.colB.push(b.r * jitter, b.g * jitter, b.b * jitter);
-  leaves.misc.push(rr(0, Math.PI * 2), Math.floor(rnd() * 4), flightOnly, rr(0.55, 1.15));
+  leaves.misc.push(rr(0, Math.PI * 2), (ROW_OF[family] ?? 1) * ATLAS_COLS + dens * 4 + Math.floor(rnd() * 4), flightOnly, rr(0.55, 1.15));
 }
 
 // perturb a direction by a random vector, keep unit length
@@ -741,7 +949,7 @@ function growBranch(tb, start, dir, len, r0, r1, depth, lod, family) {
       const n = lod.dabsPerCluster;
       for (let k = 0; k < n; k++) {
         const q = c.clone().add(new THREE.Vector3(rr(-1, 1), rr(-0.6, 0.6), rr(-1, 1)).multiplyScalar(lod.spread));
-        addDab(q, family, rr(0.38, 0.72) * lod.dabScale);
+        addDab(q, family, rr(0.38, 0.72) * lod.dabScale, lod.dabScale >= 2 ? 2 : lod.dabScale >= 1.2 ? 1 : 0);
       }
     }
   }
@@ -836,18 +1044,18 @@ const LOD = {
   mid:  { maxDepth: 3, leafDepth: 2, leafStep: 0.5, dabsPerCluster: 4, spread: 0.7, dabScale: 1.4, branches: 10 },
   far:  { maxDepth: 3, leafDepth: 1, leafStep: 0.8, dabsPerCluster: 3, spread: 0.9, dabScale: 2.2, branches: 8 },
 };
-const barkMat = new THREE.MeshLambertMaterial({ map: barkTexture(), color: new THREE.Color('#fbeadb'), transparent: true });
+const barkMat = new THREE.MeshLambertMaterial({ map: barkTexture(), color: new THREE.Color('#d8c6b4'), transparent: true });   // seen from below bark is in shade, but still wood-brown, never black
 // The thinnest branches read as bare twigs, which look like winter. A branch that
 // never gets thicker than a chosen size is not drawn at all, and a kept branch is
 // drawn to within a little of its tip; the leaves they carried stay where they are.
-const barkThin = { uThin: { value: 0.08 }, uTintB: { value: 0.15 }, uDepthB: { value: new THREE.Vector3(10, 30, 0.9) }, uSkyB: { value: new THREE.Color('#bcd4f0') } };
+const barkThin = { uSunB: { value: SUN_DIR }, uThin: { value: 0.08 }, uTintB: { value: 0.15 }, uDepthB: { value: new THREE.Vector3(10, 30, 0.9) }, uSkyB: { value: new THREE.Color('#bcd4f0') } };
 function thinBranchShader(shader) {
   Object.assign(shader.uniforms, barkThin);
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute float aRadius, aThick; varying float vRad, vThick; varying vec3 vWorldB;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRad = aRadius; vThick = aThick; vWorldB = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    .replace('#include <common>', '#include <common>\nattribute float aRadius, aThick; varying float vRad, vThick; varying vec3 vWorldB, vNorB;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRad = aRadius; vThick = aThick; vWorldB = (modelMatrix * vec4(transformed, 1.0)).xyz; vNorB = normalize(mat3(modelMatrix) * objectNormal);');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform float uThin, uTintB; uniform vec3 uDepthB, uSkyB; varying float vRad, vThick; varying vec3 vWorldB;')
+    .replace('#include <common>', '#include <common>\nuniform float uThin, uTintB; uniform vec3 uDepthB, uSkyB, uSunB; varying float vRad, vThick; varying vec3 vWorldB, vNorB;')
     // a branch is hidden whole if it never gets thick enough; a kept branch loses only its needle-fine tip
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
       if (vThick < uThin || vRad < uThin * 0.45) discard;
@@ -855,7 +1063,12 @@ function thinBranchShader(shader) {
       float dB = max(0.0, vWorldB.y - cameraPosition.y);
       float bathedB = uDepthB.z * (0.5 * smoothstep(uDepthB.x, uDepthB.y, dB) + 0.3 * smoothstep(uDepthB.x * 1.6, uDepthB.y * 1.4, dB) + 0.2 * smoothstep(uDepthB.y, uDepthB.y * 2.2, dB));
       `)
-    .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyB, bathedB * uTintB); gl_FragColor.a = 1.0 - bathedB;');
+    .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      // a thin rim of warm light along the edge of the branch that faces the sun
+      vec3 nB = normalize(vNorB), vB = normalize(cameraPosition - vWorldB);
+      float rimB = pow(1.0 - abs(dot(nB, vB)), 2.2) * smoothstep(-0.1, 0.6, dot(nB, uSunB));
+      gl_FragColor.rgb += vec3(1.0, 0.82, 0.55) * rimB * 0.8;
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyB, bathedB * uTintB); gl_FragColor.a = 1.0 - bathedB;`);
 }
 barkMat.onBeforeCompile = thinBranchShader;
 const trees = [];
@@ -900,7 +1113,7 @@ scene.add(wood);
 const twigGeo = new THREE.BufferGeometry();
 twigGeo.setAttribute('position', new THREE.Float32BufferAttribute(twigPos, 3));
 const twigOrig = Float32Array.from(twigPos);
-const twigs = new THREE.LineSegments(twigGeo, new THREE.LineBasicMaterial({ color: new THREE.Color('#4a3424'), fog: true, transparent: true }));
+const twigs = new THREE.LineSegments(twigGeo, new THREE.LineBasicMaterial({ color: new THREE.Color('#4a3424'), fog: true, transparent: true, opacity: 0.4 }));
 twigs.frustumCulled = false;
 scene.add(twigs);
 
@@ -916,6 +1129,22 @@ scene.add(twigs);
   leaves.colA = take(leaves.colA, 3); leaves.colB = take(leaves.colB, 3); leaves.misc = take(leaves.misc, 4);
   const lt = leafTreeOf.slice(); for (let i = 0; i < n; i++) leafTreeOf[i] = lt[order[i]];
 }
+// how deep inside its own crown each leaf sits: 0 on the outside, 1 at the heart.
+// Light is used up on the way in, so the middle of a crown is in shade.
+const leafInner = new Float32Array(leaves.scale.length);
+const leafSun = new Float32Array(leaves.scale.length);   // which side of its crown a leaf is on: +1 facing the sun, -1 away
+{
+  const C = trees.map(() => ({ x: 0, y: 0, z: 0, n: 0, r: 0 }));
+  for (let i = 0; i < leafInner.length; i++) { const c = C[leafTreeOf[i]]; c.x += leaves.pos[i * 3]; c.y += leaves.pos[i * 3 + 1]; c.z += leaves.pos[i * 3 + 2]; c.n++; }
+  for (const c of C) if (c.n) { c.x /= c.n; c.y /= c.n; c.z /= c.n; }
+  const dist = (i, c) => Math.hypot(leaves.pos[i * 3] - c.x, (leaves.pos[i * 3 + 1] - c.y) * 0.8, leaves.pos[i * 3 + 2] - c.z);
+  for (let i = 0; i < leafInner.length; i++) { const c = C[leafTreeOf[i]]; c.r = Math.max(c.r, dist(i, c)); }
+  for (let i = 0; i < leafInner.length; i++) {
+    const c = C[leafTreeOf[i]]; leafInner[i] = c.r ? Math.max(0, 1 - dist(i, c) / (c.r * 0.85)) : 0;
+    const dx = leaves.pos[i * 3] - c.x, dy = leaves.pos[i * 3 + 1] - c.y, dz = leaves.pos[i * 3 + 2] - c.z, dl = Math.hypot(dx, dy, dz) || 1;
+    leafSun[i] = (dx * SUN_DIR.x + dy * SUN_DIR.y + dz * SUN_DIR.z) / dl;
+  }
+}
 // leaves: one instanced draw call for the whole canopy
 const plane = new THREE.PlaneGeometry(1, 1);
 const leafGeo = new THREE.InstancedBufferGeometry();
@@ -929,6 +1158,8 @@ leafGeo.setAttribute('iScale', new THREE.InstancedBufferAttribute(new Float32Arr
 leafGeo.setAttribute('iColA', new THREE.InstancedBufferAttribute(new Float32Array(leaves.colA), 3));
 leafGeo.setAttribute('iColB', new THREE.InstancedBufferAttribute(new Float32Array(leaves.colB), 3));
 leafGeo.setAttribute('iMisc', new THREE.InstancedBufferAttribute(new Float32Array(leaves.misc), 4));
+leafGeo.setAttribute('iInner', new THREE.InstancedBufferAttribute(leafInner, 1));
+leafGeo.setAttribute('iSun', new THREE.InstancedBufferAttribute(leafSun, 1));
 leafGeo.instanceCount = leaves.scale.length;
 console.info('beech ascent: leaf dabs', leaves.scale.length, 'twig segments', twigPos.length / 6);
 
@@ -938,6 +1169,7 @@ const leafMat = new THREE.ShaderMaterial({
   uniforms: {
     uMap: { value: dabAtlas() },
     uTime: { value: 0 },
+    uDens: { value: 0 },
     uWind: { value: reduceMotion ? 0 : 1 },
     uDab: { value: new THREE.Vector2(1, 1) },
     uDepth: { value: new THREE.Vector3(10, 30, 0.9) },   // depth fade: begins, deepest, strength
@@ -949,13 +1181,16 @@ const leafMat = new THREE.ShaderMaterial({
   },
   vertexShader: `
     attribute vec3 iPos; attribute vec4 iQuat; attribute float iScale;
-    attribute vec3 iColA; attribute vec3 iColB; attribute vec4 iMisc;
-    uniform float uTime, uWind; uniform vec2 uFogRange, uDab; uniform vec3 uSun;
-    varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist;
+    attribute vec3 iColA; attribute vec3 iColB; attribute vec4 iMisc; attribute float iInner, iSun;
+    uniform float uTime, uWind, uDens; uniform vec2 uFogRange, uDab; uniform vec3 uSun;
+    varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist, vGlow, vRow;
     vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
     void main() {
       float phase = iMisc.x;
-      vUv = (uv + vec2(mod(iMisc.y, 2.0), floor(iMisc.y / 2.0))) * 0.5;
+      vRow = floor(iMisc.y / 12.0);
+      float cell = mod(iMisc.y, 12.0);
+      if (uDens < 0.5) cell = mod(cell, 4.0);   // the far sprigs are still being drawn
+      vUv = (uv + vec2(cell, 3.0 - vRow)) * vec2(1.0 / 12.0, 0.25);   // the canvas's top row is the texture's top
       // flutter: each dab rocks on its stem
       float f = (sin(uTime * 0.9 + phase) * 0.22 + sin(uTime * 0.33 + phase * 1.7) * 0.14) * uWind;
       // the window's leaves are never shrunk away: they stay at full size and are
@@ -977,18 +1212,33 @@ const leafMat = new THREE.ShaderMaterial({
       vec3 n = normalize(qrot(iQuat, vec3(0.0, 0.0, 1.0)));
       float back = abs(dot(n, uSun));
       float toSun = 0.5 + 0.5 * dot(normalize(world - cameraPosition), uSun);   // the side of the sky the sun is on
-      vShade = (0.36 + 0.4 * clamp(world.y / 34.0, 0.0, 1.0) + 0.28 * back + 0.34 * toSun * toSun) * iMisc.w;   // lit through, strongest toward the sun
+      // Light as it really falls through a wood: every crown has a sunlit side and a
+      // side in its own shade, wherever it sits in the frame. Leaves on the outside of a
+      // crown, facing the sun, are lit from above and glow through; leaves on the far
+      // side and deep inside are in shade, lit only by the soft sky. Looking toward the
+      // sun the glow is a little stronger, but the light is spread across the whole
+      // canopy, not piled up on one side of the screen.
+      float inner = pow(iInner, 1.3);
+      float sunlit = smoothstep(-0.45, 0.55, iSun) * (1.0 - 0.8 * inner);
+      vShade = (0.3 + 0.16 * clamp(world.y / 34.0, 0.0, 1.0) + 0.1 * back) * iMisc.w * (1.0 - 0.45 * inner);
+      vGlow = sunlit * (0.55 + 0.45 * toSun * toSun) * (0.45 + 0.55 * back) * iMisc.w;
       vColA = iColA; vColB = iColB;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(world, 1.0);
     }`,
   fragmentShader: `
     uniform sampler2D uMap; uniform vec3 uFogColor, uDepth, uLight; uniform float uTint;
-    varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist;
+    varying vec2 vUv; varying vec3 vColA, vColB; varying float vFog, vNear, vShade, vShow, vDist, vGlow, vRow;
     void main() {
       vec4 t = texture2D(uMap, vUv);
       float a = t.a * vNear;
       if (a < mix(0.42, 0.18, vFog)) discard;
-      vec3 col = mix(vColA, vColB, t.r) * (0.2 + 1.0 * t.g) * vShade;
+      vec3 base = mix(vColA, vColB, t.r);
+      bool bloom = vRow > 2.5;
+      // the leaf's other colour: green still at the stalk of a turning leaf, a yellow heart in a blossom
+      base = mix(base, bloom ? vec3(0.95, 0.66, 0.16) : vec3(0.1, 0.2, 0.03), t.b * (bloom ? 0.8 : 0.7));
+      float lum = 0.12 + 0.98 * t.g;
+      vec3 col = base * lum * (bloom ? max(vShade, 0.52) : vShade);   // petals are thin: even in shade they glow, never go dusty grey
+      col += base * (0.55 + 0.7 * base) * lum * vGlow * 1.4;   // sun through the leaf: brighter and richer
       col = mix(col, uFogColor, vFog * 0.85);
       // Depth, step by step: the farther a leaf is from the lens, the more see-through
       // and the paler it is, through several bands of distance (uDepth: where the
@@ -1056,23 +1306,23 @@ scene.add(canopy);
 
 // ---- clouds: three loose drifts of cotton fluff the flight passes through --
 function puffTexture() {
-  const S = 128;
+  // a billow: lumpy, with a crisper edge than before, bright on the side toward the
+  // sun (the upper right of the frame) and grey-blue on the side away from it
+  const S = 256;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const ctx = c.getContext('2d');
   const r = mulberry(5);
-  // several soft blobs offset from centre, so a puff is lumpy rather than round
-  for (let i = 0; i < 7; i++) {
-    const cx = S / 2 + (r() - 0.5) * S * 0.36;
-    const cy = S / 2 + (r() - 0.5) * S * 0.36;
-    const rad = S * (0.18 + r() * 0.22);
+  const blobs = Array.from({ length: 11 }, () => [S / 2 + (r() - 0.5) * S * 0.42, S / 2 + (r() - 0.5) * S * 0.3, S * (0.1 + r() * 0.13)]);
+  for (const [cx, cy, rad] of blobs) {
     const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    g.addColorStop(0, 'rgba(255,255,255,0.32)');
-    g.addColorStop(0.45, 'rgba(255,255,255,0.12)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, S, S);
+    g.addColorStop(0, 'rgba(255,255,255,0.42)'); g.addColorStop(0.6, 'rgba(255,255,255,0.3)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.globalCompositeOperation = 'source-atop';
+  const sh = ctx.createLinearGradient(S * 0.78, S * 0.2, S * 0.25, S * 0.8);
+  sh.addColorStop(0, 'rgba(255, 250, 240, 1)'); sh.addColorStop(0.5, 'rgba(226, 232, 242, 1)'); sh.addColorStop(1, 'rgba(150, 168, 198, 1)');
+  ctx.fillStyle = sh; ctx.fillRect(0, 0, S, S);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -1092,7 +1342,7 @@ const puffs = [];
     const base = 0.12 + rnd() * 0.18;
     const mat = new THREE.SpriteMaterial({
       map: puffTex, transparent: true, depthWrite: false, fog: false,
-      opacity: base, color: new THREE.Color('#fdf8f0'), rotation: rr(0, 6.3),
+      opacity: base, color: new THREE.Color('#ffffff'), rotation: (rr(0, 6.3), 0),   // the draw is kept so the wood grows the same; unrotated, so the lit side stays toward the sun
     });
     const sp = new THREE.Sprite(mat);
     sp.position.set(cx + Math.cos(a) * rad, y + (rnd() - 0.5) * 7, cz + Math.sin(a) * rad);
@@ -1528,51 +1778,72 @@ function sizeLeaves() {
 }
 addEventListener('resize', sizeLeaves);
 sizeLeaves();
-function leafSprite(stops) {
+// A falling leaf comes from one of the trees: a maple leaf in the maple's reds and
+// oranges, a beech or birch leaf in gold or green, now and then a willow leaf. Its
+// colour shifts from stalk to tip, some still hold green at the stalk, some carry a
+// few spots or a browning tip. Veins catch the light (paler than the blade, not
+// drawn dark), there is no outline, and the shading is the light falling across it.
+const FALL_KINDS = [['maple', 'flame', 3], ['maple', 'gold', 1.4], ['ovate', 'gold', 2.4], ['ovate', 'olive', 1.2], ['ovate', 'amber', 1], ['lance', 'amber', 0.8]];
+function leafSprite() {
+  let pick = Math.random() * FALL_KINDS.reduce((n, k) => n + k[2], 0), kind = 'maple', fam = 'flame';
+  for (const [k, f, w] of FALL_KINDS) { if ((pick -= w) <= 0) { kind = k; fam = f; break; } }
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const c = cv.getContext('2d');
-  c.translate(64, 64);
-  const body = () => {
-    c.beginPath();
-    c.moveTo(0, -56);                                  // pointed tip
-    c.bezierCurveTo(30, -34, 38, 6, 16, 40);
-    c.quadraticCurveTo(8, 50, 0, 50);                  // rounded base
-    c.quadraticCurveTo(-8, 50, -16, 40);
-    c.bezierCurveTo(-38, 6, -30, -34, 0, -56);
-    c.closePath();
-  };
-  const g = c.createLinearGradient(-30, -50, 30, 50);
-  stops.forEach((col, i) => g.addColorStop(i / (stops.length - 1), col));
+  const sh = leafOutline(kind, Math.random);
+  const k = kind === 'lance' ? 116 : kind === 'maple' ? 112 : 104;
+  c.translate(64, 64 + k * 0.5); c.scale(k, k);          // stalk at the bottom, tip at the top
+  const body = () => { c.beginPath(); sh.pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath(); };
+  const jit = (hex) => { const n = parseInt(hex.slice(1), 16), m = 0.86 + Math.random() * 0.22; return [(n >> 16) * m, ((n >> 8) & 255) * m, (n & 255) * m].map((v) => Math.round(Math.min(255, v))); };
+  const [ca, cb] = FAMILIES[fam].map(jit);
+  const g = c.createLinearGradient(0, 0, 0, -1);
+  const a0 = Math.random() * 0.4;
+  g.addColorStop(0, `rgb(${ca})`); g.addColorStop(Math.min(0.9, a0 + 0.3), `rgb(${ca})`); g.addColorStop(1, `rgb(${cb})`);
   body(); c.fillStyle = g; c.fill();
   c.save(); body(); c.clip();
-  c.strokeStyle = 'rgba(110, 50, 0, 0.4)'; c.lineWidth = 1.4; c.lineCap = 'round';
-  for (let i = 0; i < 7; i++) {                        // side veins off the midrib
-    const y = -40 + i * 12;
-    for (const sx of [-1, 1]) { c.beginPath(); c.moveTo(0, y + 6); c.quadraticCurveTo(sx * 14, y, sx * 34, y - 10); c.stroke(); }
+  if (Math.random() < 0.5 && fam !== 'olive') {           // still green at the stalk
+    const gr = c.createLinearGradient(0, 0, 0, -0.55);
+    gr.addColorStop(0, 'rgba(96, 128, 40, 0.75)'); gr.addColorStop(1, 'rgba(96, 128, 40, 0)');
+    c.fillStyle = gr; c.fillRect(-1, -1.2, 2, 1.4);
   }
+  if (Math.random() < 0.35) {                             // a browning tip
+    const br = c.createLinearGradient(0, -1, 0, -0.6);
+    br.addColorStop(0, 'rgba(110, 60, 25, 0.55)'); br.addColorStop(1, 'rgba(110, 60, 25, 0)');
+    c.fillStyle = br; c.fillRect(-1, -1.2, 2, 1.4);
+  }
+  for (let i = Math.random() < 0.4 ? 1 + Math.floor(Math.random() * 3) : 0; i > 0; i--) {   // a few spots
+    c.fillStyle = `rgba(90, 50, 20, ${0.25 + Math.random() * 0.3})`;
+    c.beginPath(); c.ellipse((Math.random() - 0.5) * 0.3, -0.25 - Math.random() * 0.55, 0.015 + Math.random() * 0.03, 0.012 + Math.random() * 0.025, Math.random() * 3, 0, Math.PI * 2); c.fill();
+  }
+  c.lineCap = 'round';
+  for (const v of sh.veins) {
+    c.strokeStyle = v[6] ? 'rgba(255, 238, 196, 0.32)' : 'rgba(255, 238, 196, 0.18)'; c.lineWidth = (v[6] ? 1.3 : 0.8) / k;
+    c.beginPath(); c.moveTo(v[0], v[1]); c.quadraticCurveTo(v[2], v[3], v[4], v[5]); c.stroke();
+  }
+  if (sh.mid) { c.strokeStyle = 'rgba(255, 238, 196, 0.38)'; c.lineWidth = 1.5 / k; c.beginPath(); c.moveTo(sh.mid[0], sh.mid[1]); c.lineTo(sh.mid[2], sh.mid[3]); c.stroke(); }
+  // no leaf is one flat colour: a fine mottle of paler and darker flecks
+  for (let i = 0; i < 70; i++) {
+    c.fillStyle = Math.random() < 0.5 ? `rgba(255, 240, 200, ${0.05 + Math.random() * 0.08})` : `rgba(60, 30, 0, ${0.05 + Math.random() * 0.08})`;
+    c.beginPath(); c.arc((Math.random() - 0.5) * 0.7, -0.05 - Math.random() * 0.9, 0.01 + Math.random() * 0.03, 0, Math.PI * 2); c.fill();
+  }
+  // the light across it: brighter toward the upper right, a little shade lower left
+  const l = c.createLinearGradient(0.45, -1, -0.45, 0);
+  l.addColorStop(0, 'rgba(255, 246, 220, 0.16)'); l.addColorStop(0.5, 'rgba(0, 0, 0, 0)'); l.addColorStop(1, 'rgba(40, 20, 0, 0.16)');
+  c.fillStyle = l; c.fillRect(-1, -1.2, 2, 1.4);
   c.restore();
-  c.strokeStyle = 'rgba(100, 45, 0, 0.65)'; c.lineWidth = 2.2;
-  c.beginPath(); c.moveTo(0, -54); c.lineTo(0, 62); c.stroke(); // midrib and stalk
-  body(); c.strokeStyle = 'rgba(130, 60, 0, 0.5)'; c.lineWidth = 1.6; c.stroke();
-  // a very soft U across the blade: a shallow shaded trough along the spine,
-  // easing up to lighter, lifted edges
-  c.save(); body(); c.clip();
-  const u = c.createLinearGradient(-38, 0, 38, 0);
-  u.addColorStop(0, 'rgba(255, 245, 210, 0.2)');
-  u.addColorStop(0.3, 'rgba(255, 245, 210, 0)');
-  u.addColorStop(0.5, 'rgba(70, 30, 0, 0.2)');
-  u.addColorStop(0.7, 'rgba(255, 245, 210, 0)');
-  u.addColorStop(1, 'rgba(255, 245, 210, 0.2)');
-  c.fillStyle = u; c.fillRect(-64, -64, 128, 128);
-  c.restore();
+  // the stalk: short, a little curved, thicker where it joined the twig
+  const sb = (Math.random() - 0.5) * 0.06;
+  for (const [w, a] of [[2.4, 0.5], [1.4, 0.9]]) {
+    c.strokeStyle = `rgba(110, 72, 38, ${a})`; c.lineWidth = w / k; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(sb, 0.07); c.quadraticCurveTo(sb * 0.3, 0.0, 0, kind === 'maple' ? -0.3 : -0.08); c.stroke();
+  }
   // shaded twin, blended over whichever half is turned away from the light
   const dk = document.createElement('canvas');
   dk.width = dk.height = 128;
   const d = dk.getContext('2d');
   d.drawImage(cv, 0, 0);
   d.globalCompositeOperation = 'source-atop';
-  d.fillStyle = 'rgba(60, 25, 0, 0.55)';
+  d.fillStyle = 'rgba(50, 25, 5, 0.5)';
   d.fillRect(0, 0, 128, 128);
   return { base: cv, dark: dk };
 }
@@ -1587,7 +1858,7 @@ function randomLeafColour() {
   const ch = (n) => Math.max(0, Math.min(255, Math.round((SWATCHES[i][n] + (SWATCHES[i + 1][n] - SWATCHES[i][n]) * k) * shade)));
   return `rgb(${ch(0)}, ${ch(1)}, ${ch(2)})`;
 }
-const randomLeafSprite = () => leafSprite(Array.from({ length: 2 + Math.floor(Math.random() * 2) }, randomLeafColour));
+const randomLeafSprite = () => leafSprite();
 const looseLeaves = [];
 let lastT = 0, nextLeafAt = 0, heroDue = false, leavesMade = 0;
 function spawnLeaf(t, hero, fromTop) {
@@ -1634,6 +1905,21 @@ function spawnLeaf(t, hero, fromTop) {
     fold: 0.2 + Math.random() * 0.16,                                     // how cupped the blade is: a soft U
     born: t,
   });
+  const L = looseLeaves[looseLeaves.length - 1];
+  if (SEASON === 'spring') {
+    // lighter than a leaf: smaller, slower to sink, a quicker flutter, and it spins and flips
+    L.kind = 'petal'; L.sprite = blossomSprite();
+    L.size = L.sprite.flower ? 20 + Math.random() * 14 : 11 + Math.random() * 9;
+    L.sink = 20 + Math.random() * 18; L.swayHz = 2 + Math.random() * 1.6; L.swayAmp = 26 + Math.random() * 50;
+    L.spinRate = (Math.random() < 0.5 ? -1 : 1) * (1.2 + Math.random() * 2.4);
+    L.turn = 0.7 + Math.random() * 0.6; L.turnHz = 1.4 + Math.random() * 1.6; L.fold = 0.12; L.rock = 0.3;
+  } else if (SEASON === 'summer') {
+    // a dandelion seed hangs under its parachute: it stays upright, sinks very slowly and drifts far
+    L.kind = 'seed'; L.sprite = seedSprite(); L.whole = true;
+    L.size = 34 + Math.random() * 22; L.sink = 6 + Math.random() * 8;
+    L.swayHz = 0.25 + Math.random() * 0.3; L.swayAmp = 30 + Math.random() * 40;
+    L.tilt = (Math.random() - 0.5) * 0.3; L.drift = 0; L.rock = 0.06; L.rockHz = 0.8;
+  }
 }
 // ---- the pile in the footer --------------------------------------------------
 // A raked-up mound of leaves, painted once onto a canvas inside the footer. The
@@ -1656,8 +1942,11 @@ function layLeaf(c, sprite, x, y, size, roll, squash, shade, alpha) {
   c.translate(x, y);
   c.scale(1, squash);
   c.rotate(roll);
-  c.globalAlpha = 0.3 * alpha;                             // a little shadow under it
-  c.drawImage(sprite.dark, -size / 2 + 1, -size / 2 + 3 / squash, size, size);
+  // its shadow: soft, a little down and away from the light, darker where it touches
+  c.filter = 'blur(1.6px)'; c.globalAlpha = 0.34 * alpha;
+  c.drawImage(sprite.dark, -size / 2 + 2, -size / 2 + 4 / squash, size, size);
+  c.filter = 'none'; c.globalAlpha = 0.22 * alpha;
+  c.drawImage(sprite.dark, -size / 2 + 0.5, -size / 2 + 1.2 / squash, size, size);
   c.globalAlpha = alpha;
   c.drawImage(sprite.base, -size / 2, -size / 2, size, size);
   if (shade > 0.01) { c.globalAlpha = shade * alpha; c.drawImage(sprite.dark, -size / 2, -size / 2, size, size); }
@@ -2285,19 +2574,173 @@ if (foot) foot.addEventListener('click', () => { if (FOOT_MODE === 'jump' && jum
 
 const settled = [];        // leaves that have landed; they belong to the footer now and scroll with it
 const SETTLED_MAX = 90;    // beyond this the oldest fade away, so it never silts up
+
+// ---- the breeze --------------------------------------------------------------------
+// The mouse is a breeze: whatever is falling near it is nudged along, harder the
+// faster it moves. A swipe does the same on a phone.
+const breeze = { x: -999, y: -999, vx: 0, vy: 0, speed: 0, at: 0 };
+function feelBreeze(x, y, stamp) {
+  const dtm = Math.max(0.008, (stamp - breeze.at) / 1000);
+  if (breeze.at && dtm < 0.25) {
+    const vx = (x - breeze.x) / dtm, vy = (y - breeze.y) / dtm;
+    breeze.vx += (vx - breeze.vx) * 0.5; breeze.vy += (vy - breeze.vy) * 0.5;
+  } else { breeze.vx = 0; breeze.vy = 0; }
+  breeze.speed = Math.hypot(breeze.vx, breeze.vy);
+  breeze.x = x; breeze.y = y; breeze.at = stamp;
+}
+addEventListener('pointermove', (e) => feelBreeze(e.clientX, e.clientY, e.timeStamp), { passive: true });
+addEventListener('touchmove', (e) => { const p = e.touches[0]; if (p) feelBreeze(p.clientX, p.clientY, e.timeStamp); }, { passive: true });
+const breezeFresh = () => performance.now() - breeze.at < 120;
+
+// ---- the season -----------------------------------------------------------------------
+// What falls past the page follows the visitor's date (northern hemisphere): snow in
+// winter, blossom in spring, dandelion seeds in summer, leaves in autumn. The trees
+// stay autumn all year. ?season=winter (or spring, summer, autumn) forces one.
+const SEASON = (() => {
+  const q = QS.get('season');
+  if (['winter', 'spring', 'summer', 'autumn'].includes(q)) return q;
+  const m = new Date().getMonth();
+  return m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'autumn';
+})();
+// the last line of the intro, one for each season
+const SEASON_LINE = {
+  spring: 'Watching the wisteria grow.',
+  summer: 'Sipping sweet tea in the summer.',
+  autumn: 'Watching autumn leaves fall like pieces into place.',
+  winter: 'Enjoying the first fall of snow.',
+}[SEASON];
+const FALL_MANY = { autumn: 1, spring: 3, summer: 2, winter: 0 }[SEASON];   // how many at once, against the leaves
+
+// spring: a blossom, done like the leaves. A whole five-petal cherry or apple
+// blossom (notched petals, pale pink to white, a deeper centre, stamens with
+// yellow tips), or a single loose petal.
+function blossomSprite() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.translate(64, 64);
+  const apple = Math.random() < 0.35;                       // apple: white, blushed at the edges; cherry: pale pink, pinker at the heart
+  const heart = apple ? [255, 250, 246] : [246, 180, 200], rim = apple ? [244, 196, 208] : [255, 236, 242];
+  const rgb = (a, k = 1) => `rgba(${a[0]}, ${a[1]}, ${a[2]}, ${k})`;
+  const petal = (len, wid) => {                             // a rounded petal, narrow at its base, a small notch at its tip
+    c.beginPath(); c.moveTo(0, 0);
+    c.bezierCurveTo(wid * 0.9, -len * 0.25, wid * 1.05, -len * 0.85, wid * 0.32, -len);
+    c.quadraticCurveTo(0, -len * 0.9, -wid * 0.32, -len);
+    c.bezierCurveTo(-wid * 1.05, -len * 0.85, -wid * 0.9, -len * 0.25, 0, 0);
+    c.closePath();
+    const g = c.createLinearGradient(0, 0, 0, -len);
+    g.addColorStop(0, rgb(heart)); g.addColorStop(1, rgb(rim)); c.fillStyle = g; c.fill();
+    c.strokeStyle = 'rgba(255, 255, 255, 0.35)'; c.lineWidth = 0.8;   // faint veins fanning out
+    for (const k of [-0.5, 0, 0.5]) { c.beginPath(); c.moveTo(0, -len * 0.08); c.quadraticCurveTo(k * wid * 0.4, -len * 0.5, k * wid * 0.7, -len * 0.92); c.stroke(); }
+  };
+  const flower = Math.random() < 0.6;
+  if (flower) {
+    const turn = Math.random() * Math.PI * 2, missing = Math.random() < 0.25 ? Math.floor(Math.random() * 5) : -1;
+    for (let i = 0; i < 5; i++) {
+      if (i === missing) continue;
+      c.save(); c.rotate(turn + (i / 5) * Math.PI * 2 + (Math.random() - 0.5) * 0.25);
+      petal(44 + Math.random() * 8, 26 + Math.random() * 5); c.restore();
+    }
+    const cg = c.createRadialGradient(0, 0, 0, 0, 0, 11);
+    cg.addColorStop(0, apple ? 'rgba(200, 170, 80, 0.9)' : 'rgba(190, 70, 100, 0.85)'); cg.addColorStop(1, 'rgba(190, 70, 100, 0)');
+    c.fillStyle = cg; c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fill();
+    for (let i = 0; i < 22; i++) {                          // stamens
+      const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 9;
+      c.strokeStyle = 'rgba(250, 240, 235, 0.9)'; c.lineWidth = 0.8;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * r, Math.sin(a) * r); c.stroke();
+      c.fillStyle = 'rgba(232, 190, 70, 0.95)'; c.beginPath(); c.arc(Math.cos(a) * r, Math.sin(a) * r, 1.4, 0, Math.PI * 2); c.fill();
+    }
+  } else {
+    c.translate(0, 44); petal(88, 50);
+  }
+  const dk = document.createElement('canvas'); dk.width = dk.height = 128;
+  const d = dk.getContext('2d'); d.drawImage(cv, 0, 0);
+  d.globalCompositeOperation = 'source-atop'; d.fillStyle = 'rgba(120, 60, 90, 0.35)'; d.fillRect(0, 0, 128, 128);
+  return { base: cv, dark: dk, flower };
+}
+// summer: a dandelion seed. A small ribbed seed at the bottom, a long fine beak, and
+// at the top a parachute of fine white hairs spreading like an umbrella.
+function seedSprite() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d'); c.translate(64, 64);
+  c.lineCap = 'round';
+  const top = -14;
+  c.strokeStyle = 'rgba(235, 228, 210, 0.9)'; c.lineWidth = 1;          // the beak
+  c.beginPath(); c.moveTo(0, top); c.lineTo(0.5, 40); c.stroke();
+  c.fillStyle = 'rgba(120, 90, 50, 0.95)';                                // the seed
+  c.beginPath(); c.ellipse(0.6, 47, 2, 8, 0, 0, Math.PI * 2); c.fill();
+  const n = 34 + Math.floor(Math.random() * 10);
+  for (let i = 0; i < n; i++) {                                           // the parachute
+    const a = -Math.PI + 0.25 + (i / (n - 1)) * (Math.PI - 0.5) + (Math.random() - 0.5) * 0.08;
+    const L = 40 + Math.random() * 10;
+    const ex = Math.cos(a) * L, ey = top + Math.sin(a) * L * 0.62;
+    c.strokeStyle = `rgba(255, 255, 255, ${0.45 + Math.random() * 0.35})`; c.lineWidth = 0.7;
+    c.beginPath(); c.moveTo(0, top); c.quadraticCurveTo(ex * 0.5, top + (ey - top) * 0.8 - 4, ex, ey); c.stroke();
+    c.lineWidth = 0.4;                                                    // the finer hairs off each one
+    for (let k = 0; k < 3; k++) { const fx = ex * (0.7 + k * 0.1), fy = top + (ey - top) * (0.7 + k * 0.1); c.beginPath(); c.moveTo(fx, fy); c.lineTo(fx + Math.cos(a + 0.6) * 4, fy + Math.sin(a + 0.6) * 3); c.stroke(); }
+  }
+  const glow = c.createRadialGradient(0, top - 6, 0, 0, top - 6, 30);
+  glow.addColorStop(0, 'rgba(255, 255, 255, 0.18)'); glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  c.fillStyle = glow; c.beginPath(); c.arc(0, top - 6, 30, 0, Math.PI * 2); c.fill();
+  return { base: cv, dark: cv };
+}
+
+// winter: snow, drawn straight onto the overlay. Many flakes in depth: tiny sharp
+// ones far back, falling slowly; a few large soft ones close to the lens, out of
+// focus and falling faster. Each sways on its own, and a slow wind moves them all
+// together, with a gust now and then. White, a touch blue.
+const flakes = [];
+const flakeSprites = [0.2, 0.45, 0.8].map((soft) => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255, 255, 255, 1)'); g.addColorStop(Math.max(0.05, 0.55 - soft * 0.5), 'rgba(246, 250, 255, 0.95)');
+  g.addColorStop(Math.min(0.95, 0.7 + soft * 0.1), `rgba(236, 244, 255, ${0.5 - soft * 0.25})`); g.addColorStop(1, 'rgba(236, 244, 255, 0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  return cv;
+});
+let flakeClock = 0;
+function flyFlakes(t, dt, aboveTrees) {
+  const want = aboveTrees ? Math.round(Math.min(280, Math.max(70, (innerWidth * innerHeight) / 6500))) : 0;
+  const make = (y) => {
+    const z = Math.pow(Math.random(), 2.2);               // most are far
+    flakes.push({ x: Math.random() * (innerWidth + 200) - 100, y, z, r: 0.9 + z * z * 11, vy: 22 + z * 90, sway: 6 + z * 30, hz: 0.4 + Math.random() * 0.7, ph: Math.random() * 7, push: 0,
+      a: z > 0.7 ? 0.55 : 0.9 - z * 0.3, sp: flakeSprites[z < 0.35 ? 0 : z < 0.7 ? 1 : 2] });
+  };
+  if (!flakes.length && want) for (let i = 0; i < want * 0.5; i++) make(Math.random() * innerHeight);   // already snowing when it begins
+  flakeClock += dt;
+  while (flakes.length < want && flakeClock > 0.02) { flakeClock -= 0.02; make(-12 - Math.random() * 40); }
+  if (flakeClock > 0.02) flakeClock = 0.02;
+  const wind = 14 * Math.sin(t * 0.11) + 26 * Math.pow(Math.max(0, Math.sin(t * 0.047 + 1)), 3);
+  const gust = breezeFresh() && breeze.speed > 40;
+  for (let i = flakes.length - 1; i >= 0; i--) {
+    const F = flakes[i];
+    if (gust) {
+      const d = Math.hypot(F.x - breeze.x, F.y - breeze.y);
+      if (d < 120) F.push += breeze.vx * (1 - d / 120) * 0.06 * (0.5 + F.z);
+    }
+    F.push *= Math.exp(-dt * 1.4);
+    F.x += (wind * (0.4 + F.z) + Math.sin(t * F.hz + F.ph) * F.sway * F.hz + F.push) * dt;
+    F.y += F.vy * dt;
+    if (F.y > innerHeight + 20 || F.x < -140 || F.x > innerWidth + 140) { flakes.splice(i, 1); continue; }
+    lctx.globalAlpha = F.a;
+    lctx.drawImage(F.sp, F.x - F.r, F.y - F.r, F.r * 2, F.r * 2);
+  }
+  lctx.globalAlpha = 1;
+}
+
 function flyLeaves(t, dt, aboveTrees) {
   // a handful in the air at any time for as long as the camera is above the
   // treetops. The first few are pushed in from the edges; after that they come
   // down from the top, all the way to the footer.
   if (!aboveTrees) leavesMade = 0; // back under the canopy: the next visit starts fresh
-  if (heroDue) { heroDue = false; if (leavesMade < P.leafCount) { spawnLeaf(t, true); leavesMade++; nextLeafAt = t + 0.9; } }
-  else if (aboveTrees && t > nextLeafAt && looseLeaves.length < P.leafCount) {
+  if (heroDue) { heroDue = false; if (FALL_MANY && leavesMade < P.leafCount) { spawnLeaf(t, true); leavesMade++; nextLeafAt = t + 0.9; } }
+  else if (FALL_MANY && aboveTrees && t > nextLeafAt && looseLeaves.length < P.leafCount * FALL_MANY) {
     const later = leavesMade >= P.leafCount;
     spawnLeaf(t, false, later);
     leavesMade++;
-    nextLeafAt = t + (later ? 1.4 + Math.random() * 3 : 0.8 + Math.random() * 1.6);
+    nextLeafAt = t + (later ? 1.4 + Math.random() * 3 : 0.8 + Math.random() * 1.6) / FALL_MANY;
   }
   lctx.clearRect(0, 0, innerWidth, innerHeight);
+  if (SEASON === 'winter') flyFlakes(t, dt, aboveTrees);
   // where the footer's ground is on screen right now (no footer: the leaves just fall off the bottom)
   const fr = foot ? foot.getBoundingClientRect() : null;
   const groundY = fr ? fr.bottom - GROUND_PAD : Infinity;
@@ -2331,18 +2774,26 @@ function flyLeaves(t, dt, aboveTrees) {
       // side to side, with a slower second wander so no two zigzags match
       wantX = (Math.sin(f * L.swayHz + L.spin) + Math.sin(f * L.swayHz * L.sway2Hz + L.spin * 2) * L.sway2) * L.swayAmp * P.leafSway;
       wantY = Math.min(L.sink, 8 + f * 5) * P.leafFall;    // and slowly down
+      if (L.kind === 'seed') wantY += Math.sin(f * 0.23 + L.spin) * 11;   // a seed rides the air: it sometimes lifts again
       ease = L.settle;
     }
     L.vx += (wantX - L.vx) * ease;
     L.vy += (wantY - L.vy) * ease;
+    // a moving mouse nudges the ones still in the air too
+    if (breezeFresh() && breeze.speed > 60) {
+      const bd = Math.hypot(L.x - breeze.x, L.y - breeze.y);
+      if (bd < 90) { const f = (1 - bd / 90) * Math.min(1, breeze.speed / 900); L.vx += breeze.vx * f * 0.12; L.vy += breeze.vy * f * 0.12 - 30 * f; L.tumbleV = (L.tumbleV || 0) + (breeze.vx > 0 ? 1 : -1) * f * 0.6; }
+    }
+    const prevY = L.y;
     L.x += L.vx * dt;
     L.y += L.vy * dt;
+    if (L.tumbleV) { L.tumble = (L.tumble || 0) + L.tumbleV * dt; L.tumbleV *= Math.exp(-dt * 1.6); if (Math.abs(L.tumbleV) < 0.02) L.tumbleV = 0; }
     // each leaf has its own facing and turns only slowly; once it is sinking it
     // leans into every swing and rocks, as before. No spinning about itself.
     const age = t - L.born;
     const sinking = L.fallAt === null ? 0 : Math.min(1, (t - L.fallAt) / 1.5);
     const lean = (Math.atan2(L.vx, 140) * 0.9 + Math.sin(t * L.rockHz + L.spin) * L.rock) * sinking;
-    const roll = L.tilt + L.drift * age + lean;
+    const roll = L.tilt + L.drift * age + lean + (L.tumble || 0) + (L.spinRate || 0) * age;
     const size = L.size * P.leafSize;
     // touching down: on the face of the pile if it is over it, else on the ground
     if (fr && L.fallAt !== null && L.vy > 0) {
@@ -2355,7 +2806,7 @@ function flyLeaves(t, dt, aboveTrees) {
         continue;
       }
     }
-    if (L.y > innerHeight + 70 || L.x < -120 || L.x > innerWidth + 120) { looseLeaves.splice(i, 1); continue; }
+    if (L.y > innerHeight + 70 || L.y < -260 || L.x < -120 || L.x > innerWidth + 120) { looseLeaves.splice(i, 1); continue; }
     // The blade is cupped along its spine. Each half is drawn on its own: as the
     // leaf rolls slowly about the spine one half turns toward us and widens while
     // the other turns away, narrows and falls into shade.
@@ -2369,7 +2820,8 @@ function flyLeaves(t, dt, aboveTrees) {
     c3.rotate(roll);
     const fade = Math.min(1, (t - L.born) * 2);
     const halves = [[0, -halfD * kl, halfD * kl + 0.6, kl], [64, 0, halfD * kr, kr]]; // [source x, dest x, dest width, facing]
-    for (const [sx, dx, dw, k] of halves) {
+    if (L.whole) { c3.globalAlpha = 1; c3.drawImage(L.sprite.base, -halfD, -halfD, D, D); }
+    else for (const [sx, dx, dw, k] of halves) {
       c3.globalAlpha = 1;
       c3.drawImage(L.sprite.base, sx, 0, 64, 128, dx, -halfD, dw, D);
       c3.globalAlpha = Math.min(0.5, (1 - k) * 4);
@@ -2540,6 +2992,7 @@ function drawStage(t) {
   const rt = sceneBuffer(sw, sh);
   rt.viewport.set(0, 0, sw, sh);
   rt.scissor.set(0, 0, sw, sh);
+  sky.material.uniforms.uRes.value.set(sw, sh);
   renderer.setRenderTarget(rt);
   renderer.render(scene, camera);
   // then the finished picture onto the canvas
@@ -2573,6 +3026,7 @@ wordsPlane.position.set(0, 0, -WORDS_D);
 wordsPlane.frustumCulled = false;
 camera.add(wordsPlane);
 const wordsCss = { w: 1, h: 1 };
+const wordsLayout = { rows: [], lh: 0, sc: 1 };   // where each line of the intro sits, for leaves to land on
 
 function paintWords() {
   const lines = words.html.replace(/<span class="sub">/g, '\n').replace(/<\/span>|<br>/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
@@ -2580,18 +3034,32 @@ function paintWords() {
   const dpr = Math.min(devicePixelRatio || 1, 2);
   const c = wordsCanvas.getContext('2d');
   c.font = font;
-  // wrap each line to the measure, as the page would
-  const rows = [];
-  for (const line of lines) {
-    let row = '';
-    for (const word of line.split(' ')) {
+  // wrap each line to the measure. One that is too long breaks between its sentences
+  // first; a sentence that still wraps is balanced, so no word is left on a row alone
+  const rows = [], wide = (s) => c.measureText(s).width;
+  const wrap = (text, w) => {
+    const out = []; let row = '';
+    for (const word of text.split(' ')) {
       const trial = row ? `${row} ${word}` : word;
-      if (c.measureText(trial).width > maxW && row) { rows.push(row); row = word; } else row = trial;
+      if (wide(trial) > w && row) { out.push(row); row = word; } else row = trial;
     }
-    if (row) rows.push(row);
+    if (row) out.push(row);
+    return out;
+  };
+  for (const line of lines) {
+    for (const part of wide(line) <= maxW ? [line] : line.split(/(?<=[.!?]) /)) {
+      let best = wrap(part, maxW);
+      for (let w = maxW - 8; best.length > 1 && w > maxW * 0.4; w -= 8) {
+        const tighter = wrap(part, w);
+        if (tighter.length > best.length) break;
+        best = tighter;
+      }
+      rows.push(...best);
+    }
   }
-  wordsCss.w = Math.ceil(Math.max(1, ...rows.map((r) => c.measureText(r).width)) + 8);
-  wordsCss.h = Math.ceil(rows.length * lh + 8);
+  wordsLayout.rows = rows.map((r) => c.measureText(r).width); wordsLayout.lh = lh;
+  wordsCss.w = Math.ceil(Math.max(1, ...rows.map((r) => c.measureText(r).width)) + 40);   // room for the soft shadow
+  wordsCss.h = Math.ceil(rows.length * lh + 40);
   const pw = Math.ceil(wordsCss.w * dpr), ph = Math.ceil(wordsCss.h * dpr);
   if (!wordsTex || wordsCanvas.width !== pw || wordsCanvas.height !== ph) {
     wordsCanvas.width = pw; wordsCanvas.height = ph;
@@ -2603,8 +3071,10 @@ function paintWords() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, wordsCss.w, wordsCss.h);
   c.font = font; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillStyle = 'rgba(255, 255, 255, 0.82)';
-  rows.forEach((r, i) => c.fillText(r, wordsCss.w / 2, 4 + lh * (i + 0.5)));
+  c.fillStyle = 'rgba(255, 255, 255, 0.86)';
+  c.shadowColor = 'rgba(15, 45, 95, 0.55)'; c.shadowBlur = 12 * dpr; c.shadowOffsetY = 1 * dpr;
+  rows.forEach((r, i) => c.fillText(r, wordsCss.w / 2, 20 + lh * (i + 0.5)));
+  c.shadowColor = 'transparent';
   wordsTex.needsUpdate = true;
 }
 if (document.fonts && document.fonts.load) document.fonts.load("400 16px 'Inter'").then(() => { if (words.html) paintWords(); });
@@ -2623,8 +3093,12 @@ function placeWords(t) {
     a = k; sc = reduceMotion ? 1 : 0.75 + 0.25 * (1 - Math.pow(1 - ks, 3));   // eases up to full size as it fades in
   } else if (words.hiddenAt !== null) a = Math.max(0, 1 - (t - words.hiddenAt) / 1.1);
   wordsMat.opacity = a * (1 - (words.gone || 0));
+  const S = sky.material.uniforms;
+  S.uClear.value = a; S.uThin.value = words.gone || 0;
+  S.uBox.value.set((wordsCss.w / 2 + 30) / Math.max(1, innerWidth), (wordsCss.h / 2 + 50) / Math.max(1, innerHeight));
   const u = unitsPerPx(WORDS_D);
   wordsPlane.scale.set(wordsCss.w * u * sc, wordsCss.h * u * sc, 1);
+  wordsLayout.sc = sc;
 }
 // ---- the poem in the canopy -----------------------------------------------------
 // Two lines of Mary Oliver, hung in the wood itself about half way up the trees:
@@ -2787,6 +3261,7 @@ function frame() {
     // one even brightening of the whole sky, eased in and out so it neither starts
     // nor lands abruptly however the visitor scrolls
     sky.material.uniforms.uLift.value = smoother(wash);
+    sky.material.uniforms.uTime.value = t;
     inkFor(sstep(0.0, 0.45, wash)); // the words turn with the sky
     scrollcue.classList.toggle('show', arrival.done && scrollY < 24);   // an invitation, until the first scroll
     // the words in the sky fade out as the work scrolls up toward them
@@ -2797,7 +3272,7 @@ function frame() {
     if (camera.position.y < SKY_AT && skyStart !== null) { skyStart = null; say(null); }   // scrolled back down under the trees
     if (camera.position.y >= SKY_AT && skyStart === null) {
       skyStart = t;
-      say('Mudra is a product designer who notices the ordinary.<span class="sub">Shipping deterministic AI at Kognitos. Enjoying the first days of fall.</span>');
+      say(`Mudra is a product designer who notices the ordinary.<span class="sub">Shipping deterministic AI at Kognitos. ${SEASON_LINE}</span>`);
     }
     // each puff fades out as it passes right through the lens, so a cloud reads
     // as wisps streaming past rather than a white wall
